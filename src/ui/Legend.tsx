@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { UNTYPED_ID } from '../model/filters'
 import { nodeAt, routeAll, stickerPoint } from '../geometry/routing'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { LIGHT } from '../model/palette'
@@ -7,13 +8,14 @@ import { dragOut } from './dragOut'
 import { CategoryForm, LinkTypeForm } from './forms'
 import { LinkSample, UNTYPED } from './linkStyle'
 import { StickerIcon } from './stickers'
-import { jumpTo, setUi, ui, useUi } from './store'
+import { jumpTo, setUi, toggleFilter, ui, useUi } from './store'
 
 const byZ = (a: { z: number }, b: { z: number }) => a.z - b.z
 const topOf = (e: React.MouseEvent) => e.currentTarget.getBoundingClientRect().top
 
 export function Legend({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const popup = useUi((s) => s.popup)
+  const filters = useUi((s) => s.filters)
   const counts = useMemo(() => {
     const out = new Map<string, number>()
     for (const n of snap.nodes.values()) for (const c of n.categories) out.set(c, (out.get(c) ?? 0) + 1)
@@ -39,7 +41,8 @@ export function Legend({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         {!categories.length && <p>Add categories such as people or places, then drag them onto items.</p>}
         {categories.map((c) => (
           <div key={c.id} className="row">
-            <span className="category" style={{ background: LIGHT[c.color] }} title="Drag onto an item" onPointerDown={dragCategory(c)}>{c.name}</span>
+            <button className="category" style={{ background: LIGHT[c.color] }} aria-pressed={filters.categories.includes(c.id)}
+              title="Click to highlight its items, or drag it onto an item" onPointerDown={dragCategory(c)} onClick={() => toggleFilter('categories', c.id)}>{c.name}</button>
             <button className="edit" aria-label={`Edit ${c.name}`} onClick={(e) => setUi({ popup: { kind: 'category', id: c.id, top: topOf(e) } })}>Edit</button>
             <span className="count">{counts.get(c.id) ?? 0}</span>
           </div>
@@ -49,11 +52,15 @@ export function Legend({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         <h2>Link types <button aria-label="Add a link type" title="Add a link type" onClick={(e) => setUi({ popup: { kind: 'linkType', top: topOf(e) } })}>+</button></h2>
         {linkTypes.map((t) => (
           <div key={t.id} className="row type">
-            <LinkSample look={t} /><span title={t.meaning}>{t.meaning}</span>
+            <button className="pick" aria-pressed={filters.linkTypes.includes(t.id)} title={`Highlight “${t.meaning}” links`}
+              onClick={() => toggleFilter('linkTypes', t.id)}><LinkSample look={t} /><span>{t.meaning}</span></button>
             <button className="edit" aria-label={`Edit ${t.meaning}`} onClick={(e) => setUi({ popup: { kind: 'linkType', id: t.id, top: topOf(e) } })}>Edit</button>
           </div>
         ))}
-        <div className="row type"><LinkSample look={UNTYPED} /><span>untyped</span></div>
+        <div className="row type">
+          <button className="pick" aria-pressed={filters.linkTypes.includes(UNTYPED_ID)} title="Highlight links without a type"
+            onClick={() => toggleFilter('linkTypes', UNTYPED_ID)}><LinkSample look={UNTYPED} /><span>untyped</span></button>
+        </div>
       </section>
       {(popup?.kind === 'category' || popup?.kind === 'linkType') && (
         <div key={`${popup.kind} ${popup.id}`} className="panel" data-popup style={{ top: Math.max(66, Math.min(popup.top - 8, innerHeight - (popup.kind === 'category' ? 210 : 400))) }}>

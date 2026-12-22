@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { MapDoc } from '../model/mapDoc'
 import { fitMap, zoomBy } from './Board'
-import { NO_GESTURE, select, setUi, ui, type Tool } from './store'
+import { clearFilters, NO_GESTURE, select, setUi, ui, type Tool } from './store'
 
 const TOOLS: Record<string, Tool> = { v: 'select', h: 'hand', r: 'rectangle', t: 'thought', l: 'link', q: 'question', s: 'star' }
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -43,6 +43,7 @@ export function useShortcuts(map: MapDoc) {
       } else if (key === 'escape') {
         if (s.popup) setUi({ popup: null })
         else setUi({ tool: 'select', selection: new Set(), ...NO_GESTURE })
+        if (!s.popup && !busy) clearFilters()
       } else if (key === 'enter' && s.selection.size === 1 && !target.closest?.('button')) {
         const node = map.getSnapshot().nodes.get([...s.selection][0])
         if (node && node.type !== 'image') { e.preventDefault(); setUi({ editing: { id: node.id, isNew: false } }) }

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { NO_FILTERS, type Filters } from '../model/filters'
 import type { MapDoc } from '../model/mapDoc'
 import type { Box, Endpoint, Pin, Point, Sticker } from '../model/types'
 import type { View } from '../geometry/view'
@@ -32,6 +33,7 @@ interface UiState {
   size: { w: number; h: number }
   tool: Tool
   selection: ReadonlySet<string>
+  filters: Filters
   editing: { id: string; isNew: boolean } | null
   drag: { ids: ReadonlySet<string>; dx: number; dy: number } | null
   linkDraft: LinkDraft | null
@@ -51,6 +53,7 @@ export const useUi = create<UiState>(() => ({
   size: { w: 0, h: 0 },
   tool: 'select',
   selection: new Set<string>(),
+  filters: NO_FILTERS,
   editing: null,
   drag: null,
   linkDraft: null,
@@ -68,6 +71,15 @@ export const ui = useUi.getState
 export const setUi = useUi.setState
 
 export const select = (ids: Iterable<string>) => setUi({ selection: new Set(ids) })
+
+export const setFilters = (change: Partial<Filters>) => setUi({ filters: { ...ui().filters, ...change } })
+export const clearFilters = () => { if (ui().filters !== NO_FILTERS) setUi({ filters: NO_FILTERS }) }
+
+/** Add one category or link type to the filter, or take it out again. */
+export function toggleFilter(kind: 'categories' | 'linkTypes', id: string) {
+  const now = ui().filters[kind]
+  setFilters({ [kind]: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] })
+}
 
 let noticeTimer: ReturnType<typeof setTimeout>
 export function notify(notice: string) {

@@ -4,7 +4,7 @@ A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
 thinking developed by Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
-**Status: phase 2 of 6.** Maps are saved in your own browser.
+**Status: phase 3 of 6.** Maps are saved in your own browser.
 
 ## Run it
 
@@ -34,6 +34,8 @@ Then open the address it prints, usually http://localhost:5173.
 - Link types with color, thickness, line style and arrowheads, and text labels
 - Links that end on other links, for commenting on a connection
 - Question marks with notes and a list, and stars
+- Filters: click categories, link types or an item to highlight what belongs to it
+- Queries: most connected, floating islands, half islands and least mapped categories
 - Search by text or category, ignoring case and accents
 - Multi-select, move, delete, undo and redo
 - Automatic saving, and a list of maps opened in this browser
@@ -43,7 +45,7 @@ Then open the address it prints, usually http://localhost:5173.
 
 1. **Single-user map** (done)
 2. **Legend** (done): categories, link types, labels, link-to-link, question marks, stars, search
-3. Views and queries
+3. **Views and queries** (done)
 4. Analysis and Ideation panels
 5. Collaboration
 6. PDF export
@@ -52,7 +54,7 @@ Then open the address it prints, usually http://localhost:5173.
 
 | Folder | Contents |
 |---|---|
-| `src/model` | The map's data (`mapDoc.ts`) and saving (`storage.ts`) |
+| `src/model` | The map's data (`mapDoc.ts`), saving (`storage.ts`), filters and queries |
 | `src/geometry` | Text layout, link routing and view calculations, with no UI |
 | `src/ui` | The interface |
 | `src/dev` | The generated test map |

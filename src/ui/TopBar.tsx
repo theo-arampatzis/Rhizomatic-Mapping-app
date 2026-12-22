@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { recentMaps, type SaveState } from '../model/storage'
+import { QueryButtons } from './Queries'
 import { Search } from './Search'
 import { setUi, useUi } from './store'
 
@@ -40,6 +41,7 @@ export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }
         </span>
       </div>
       <Search snap={snap} />
+      <QueryButtons />
       <Shortcuts />
       <div className="menu" ref={menu}>
         <button aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Maps</button>

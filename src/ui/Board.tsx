@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contains, curveTouches, pinForDrop } from '../geometry/links'
 import { attachAt, boxOf, nodeAt, routeAll, stickerAt, stickerPoint } from '../geometry/routing'
 import { boundsOf, fitView, toWorld, zoomAt } from '../geometry/view'
+import { currentHighlight } from '../model/filters'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Side } from '../model/types'
 import { addImages } from './images'
 import { MiniMap } from './MiniMap'
 import { Overlay } from './Overlay'
 import { placeSticker } from './stickers'
-import { NO_GESTURE, placeNode, select, setUi, ui, useUi } from './store'
+import { QueryResults } from './Queries'
+import { clearFilters, NO_GESTURE, placeNode, select, setFilters, setUi, ui, useUi } from './store'
 import { World } from './World'
 
 type Gesture =
@@ -22,6 +24,8 @@ type Gesture =
 const DRAG_THRESHOLD = 4
 const PIN_TOLERANCE = 12
 const STICKER_RADIUS = 14
+/** Wait this long after a click before dimming, so a double-click to edit doesn't flash. */
+const DOUBLE_CLICK_WAIT = 220
 
 export function fitMap(snap: Snapshot) {
   const { size } = ui()
@@ -38,6 +42,8 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const board = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const pointer = useRef<Point | null>(null)
+  const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(clickTimer.current), [])
   const [panning, setPanning] = useState(false)
   const tool = useUi((s) => s.tool)
   const spaceHeld = useUi((s) => s.spaceHeld)
@@ -116,6 +122,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const onPointerDown = (e: React.PointerEvent) => {
     const target = e.target as Element
     if (target.closest('[data-ui]')) return
+    clearTimeout(clickTimer.current)
     const s = ui()
     const p = local(e)
     const w = toWorld(s.view, p)
@@ -212,6 +219,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       const { drag } = ui()
       if (drag) setUi({ drag: { ...drag, dx: (p.x - g.start.x) / view.zoom, dy: (p.y - g.start.y) / view.zoom } })
     } else if (g.kind === 'marquee') {
+      if (!ui().marquee && Math.hypot(w.x - g.start.x, w.y - g.start.y) * view.zoom < DRAG_THRESHOLD) return
       const area = { x: Math.min(g.start.x, w.x), y: Math.min(g.start.y, w.y), w: Math.abs(w.x - g.start.x), h: Math.abs(w.y - g.start.y), r: 0 }
       const hits = new Set(g.base)
       for (const n of snap.nodes.values()) {
@@ -241,13 +249,16 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       if (g.additive && g.wasSelected) select([...selection].filter((id) => id !== g.id))
       else if (!g.additive) {
         select([g.id])
-        if (snap.links.has(g.id)) setUi({ popup: { kind: 'link', id: g.id } })
+        if (snap.nodes.has(g.id)) clickTimer.current = setTimeout(() => setFilters({ node: g.id }), DOUBLE_CLICK_WAIT)
+        else if (snap.links.has(g.id)) setUi({ popup: { kind: 'link', id: g.id } })
         else if (snap.stickers.get(g.id)?.kind === 'question') setUi({ popup: { kind: 'note', id: g.id } })
       }
     } else if (g.kind === 'move' && drag) {
       map.moveNodes(drag.ids, Math.round(drag.dx), Math.round(drag.dy))
       setUi({ drag: null })
     } else if (g.kind === 'marquee') {
+      // A click on an empty spot, as opposed to drawing a selection box.
+      if (!ui().marquee && !e.shiftKey) clearFilters()
       setUi({ marquee: null })
     } else if (g.kind === 'link' && linkDraft) {
       const at = linkTarget(toWorld(view, local(e)))
@@ -277,6 +288,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       ref={board} className="board" style={{ cursor }} tabIndex={-1} aria-label="Map"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       onDoubleClick={(e) => {
+        clearTimeout(clickTimer.current)
         if ((e.target as Element).closest('[data-ui]') || ui().tool !== 'select') return
         const p = toWorld(ui().view, local(e))
         if (stickerAt(snap, p, STICKER_RADIUS)) return
@@ -310,8 +322,20 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
           <span>Drag a rectangle or a thought from the left onto the map, or paste an image.</span>
         </div>
       )}
+      <QueryResults snap={snap} />
+      <FilterStatus snap={snap} />
       <ZoomBar snap={snap} />
       <MiniMap snap={snap} />
+    </div>
+  )
+}
+
+/** Says that part of the map is dimmed, and offers a way back. */
+function FilterStatus({ snap }: { snap: Snapshot }) {
+  const lit = currentHighlight(snap, useUi((s) => s.filters))
+  return (
+    <div className="filter-status" data-ui role="status">
+      {lit && <div>Highlighting {lit.nodes.size} of {snap.nodes.size} <button onClick={clearFilters}>Show all</button></div>}
     </div>
   )
 }

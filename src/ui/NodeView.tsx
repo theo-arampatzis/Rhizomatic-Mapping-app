@@ -24,16 +24,16 @@ interface Props {
   node: NodeData
   categories: ReadonlyMap<string, Category>
   dx: number; dy: number
-  selected: boolean; target: boolean; editing: boolean
+  selected: boolean; target: boolean; editing: boolean; dim: boolean
   epoch: number
 }
 
-export const NodeView = memo(function NodeView({ node, categories, dx, dy, selected, target, editing }: Props) {
+export const NodeView = memo(function NodeView({ node, categories, dx, dy, selected, target, editing, dim }: Props) {
   const { box, lines, textTop, chips } = layoutNode(node, categories)
   const { w, h, r } = box
   const imageWidth = node.w ?? 160
   return (
-    <g className={`node ${node.type}`} transform={`translate(${box.x + dx} ${box.y + dy})`} data-node={node.id}>
+    <g className={`node ${node.type}${dim ? ' dim' : ''}`} transform={`translate(${box.x + dx} ${box.y + dy})`} data-node={node.id}>
       {node.type === 'thought' && (
         <>
           <rect x={-3} y={-1} width={w + 6} height={h + 8} rx={r + 4} className="soft-1" />

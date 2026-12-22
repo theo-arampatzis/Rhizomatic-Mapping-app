@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { testMap } from '../dev/testMap'
 import { resetRouting } from '../geometry/routing'
 import { resetTextLayout } from '../geometry/text'
+import { NO_FILTERS } from '../model/filters'
 import { MapDoc, newId } from '../model/mapDoc'
 import { openMap, recentMaps, rememberMap, type SaveState } from '../model/storage'
 import { Board } from './Board'
@@ -34,7 +35,7 @@ export function App() {
         o.map.load('600-node test map', testMap())
       }
       select([])
-      setUi({ editing: null, tool: 'select', popup: null, ...NO_GESTURE })
+      setUi({ editing: null, tool: 'select', popup: null, filters: NO_FILTERS, ...NO_GESTURE })
       setOpened({ id: mapId, ...o })
     })
     return () => { live = false }
