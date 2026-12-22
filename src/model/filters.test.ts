@@ -106,7 +106,7 @@ describe('queries', () => {
     map.load('Test', testMap())
     const start = performance.now()
     for (const kind of ['mostConnected', 'floatingIslands', 'halfIslands', 'leastMapped'] as const) {
-      highlight(map.getSnapshot(), { categories: ['c0', 'c1'], linkTypes: ['y0'], node: 't5', query: { kind } })
+      highlight(map.getSnapshot(), { ...NO_FILTERS, categories: ['c0', 'c1'], linkTypes: ['y0'], node: 't5', query: { kind } })
     }
     expect((performance.now() - start) / 4).toBeLessThan(100)
   })

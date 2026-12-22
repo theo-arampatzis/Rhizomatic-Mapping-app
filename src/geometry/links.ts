@@ -56,18 +56,20 @@ export function autoPins(a: Box, b: Box, lane = 0): [Pin, Pin] {
   const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h))
   const horizontal = gapX >= gapY
   const [aStart, aLen, bStart, bLen] = horizontal ? [a.y, a.h, b.y, b.h] : [a.x, a.w, b.x, b.w]
-  const range = (start: number, len: number, r: number) => {
+  const forward = horizontal ? b.x + b.w / 2 >= a.x + a.w / 2 : b.y + b.h / 2 >= a.y + a.h / 2
+  const range = (start: number, len: number, r: number, tabs = 0) => {
     const inset = Math.min(Math.max(24, r * 0.8), len * 0.35)
-    return [start + inset, start + len - inset] as const
+    const end = start + len - inset
+    return [Math.min(end, start + Math.max(inset, tabs && tabs + 8)), end] as const
   }
-  const [aLo, aHi] = range(aStart, aLen, a.r)
-  const [bLo, bHi] = range(bStart, bLen, b.r)
+  // Marker tabs would hide a link's end, so anchor beside them.
+  const [aLo, aHi] = range(aStart, aLen, a.r, horizontal ? 0 : forward ? a.tabsBottom : a.tabsTop)
+  const [bLo, bHi] = range(bStart, bLen, b.r, horizontal ? 0 : forward ? b.tabsTop : b.tabsBottom)
   // Where the two sides overlap, any shared point is closest: take the middle.
   const lo = Math.max(aLo, bLo), hi = Math.min(aHi, bHi)
   const shared = (lo + hi) / 2
   const pa = clamp((lo <= hi ? shared : clamp(shared, aLo, aHi)) + lane * LANE_GAP, aLo, aHi)
   const pb = clamp((lo <= hi ? shared : clamp(shared, bLo, bHi)) + lane * LANE_GAP, bLo, bHi)
-  const forward = horizontal ? b.x + b.w / 2 >= a.x + a.w / 2 : b.y + b.h / 2 >= a.y + a.h / 2
   const [sa, sb]: [Side, Side] = horizontal
     ? forward ? ['right', 'left'] : ['left', 'right']
     : forward ? ['bottom', 'top'] : ['top', 'bottom']
@@ -90,15 +92,21 @@ export function curveBetween(a: Point, na: Point, b: Point, nb: Point | null): C
   return { a, c1, c2: { x: b.x + nb.x * hb, y: b.y + nb.y * hb }, b }
 }
 
+/** Slide a chosen anchor sideways if marker tabs have since covered it. */
+function clearOfTabs(b: Box, pin: Pin): Pin {
+  const tabs = pin.side === 'top' ? b.tabsTop : pin.side === 'bottom' ? b.tabsBottom : 0
+  return tabs && pin.t * b.w < tabs + 6 ? { side: pin.side, t: Math.min(0.96, (tabs + 6) / b.w) } : pin
+}
+
 export function routeLink(a: Box, b: Box, fromPin?: Pin, toPin?: Pin, lane = 0): Curve {
   const [autoA, autoB] = autoPins(a, b, lane)
-  const pa = fromPin ?? autoA, pb = toPin ?? autoB
+  const pa = fromPin ? clearOfTabs(a, fromPin) : autoA, pb = toPin ? clearOfTabs(b, toPin) : autoB
   return curveBetween(pinPoint(a, pa), NORMAL[pa.side], pinPoint(b, pb), NORMAL[pb.side])
 }
 
 /** A link still being drawn, from a box to the pointer. */
 export function routeToPoint(a: Box, p: Point, pin?: Pin): Curve {
-  const from = pin ?? autoPins(a, { x: p.x, y: p.y, w: 0, h: 0, r: 0 })[0]
+  const from = pin ? clearOfTabs(a, pin) : autoPins(a, { x: p.x, y: p.y, w: 0, h: 0, r: 0 })[0]
   return curveBetween(pinPoint(a, from), NORMAL[from.side], p, null)
 }
 

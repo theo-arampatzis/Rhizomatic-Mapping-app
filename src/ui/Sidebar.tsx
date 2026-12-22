@@ -3,10 +3,11 @@ import { attachAt } from '../geometry/routing'
 import { toWorld } from '../geometry/view'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { dragOut } from './dragOut'
+import { MarkSvg } from './marks'
 import { addImages } from './images'
 import { Legend, Questions } from './Legend'
 import { placeSticker, StickerIcon } from './stickers'
-import { placeNode, setUi, ui, useUi, type Tool } from './store'
+import { placeNode, setUi, ui, useUi, type Ghost, type Tool } from './store'
 
 const ICONS = {
   rectangle: <rect x="3" y="5" width="18" height="14" rx="1" />,
@@ -61,12 +62,19 @@ export function Sidebar({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   )
 }
 
+/** Turns solid when it is over something it can be dropped on. */
+function GhostMark({ ghost }: { ghost: Ghost }) {
+  const valid = useUi((s) => !!s.dropTarget)
+  return <div className={valid ? 'ghost ghost-mark valid' : 'ghost ghost-mark'} style={{ left: ghost.x, top: ghost.y }}><MarkSvg {...ghost.mark!} /></div>
+}
+
 /** What the pointer carries while dragging out of the sidebar. */
 export function GhostView() {
   const ghost = useUi((s) => s.ghost)
   if (!ghost) return null
   const style = { left: ghost.x, top: ghost.y }
   if (ghost.kind === 'category') return <span className="ghost category" style={{ ...style, background: ghost.color }}>{ghost.name}</span>
+  if (ghost.kind === 'mark') return <GhostMark ghost={ghost} />
   if (ghost.kind === 'question' || ghost.kind === 'star') {
     return <svg className="ghost sticker-ghost" style={style} viewBox="-15 -15 30 30"><StickerIcon kind={ghost.kind} /></svg>
   }

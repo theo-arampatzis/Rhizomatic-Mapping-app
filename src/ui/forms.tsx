@@ -5,7 +5,7 @@ import type { Arrows, LineStyle, LinkType } from '../model/types'
 import { LinkSample } from './linkStyle'
 import { notify, setUi } from './store'
 
-function Swatches<T extends string>({ names, colors, value, used, onChange }: {
+export function Swatches<T extends string>({ names, colors, value, used, onChange }: {
   names: readonly T[]; colors: Record<T, string>; value: T; used?: ReadonlySet<T>; onChange: (c: T) => void
 }) {
   return (
@@ -21,7 +21,7 @@ function Swatches<T extends string>({ names, colors, value, used, onChange }: {
 }
 
 /** Escape closes the form. Enter saves it, also right after choosing a color or style. */
-const formKeys = (e: React.KeyboardEvent<HTMLFormElement>) => {
+export const formKeys = (e: React.KeyboardEvent<HTMLFormElement>) => {
   if (e.key === 'Escape') { e.stopPropagation(); setUi({ popup: null }) }
   else if (e.key === 'Enter' && (e.target as Element).getAttribute('role') === 'radio') { e.preventDefault(); e.currentTarget.requestSubmit() }
 }

@@ -6,13 +6,15 @@ import { NO_FILTERS } from '../model/filters'
 import { MapDoc, newId } from '../model/mapDoc'
 import { openMap, recentMaps, rememberMap, type SaveState } from '../model/storage'
 import { Board } from './Board'
+import { RightColumn } from './Panels'
 import { useDismissPopup } from './popups'
 import { GhostView, Sidebar } from './Sidebar'
-import { NO_GESTURE, select, setUi, useUi } from './store'
+import { NO_GESTURE, rememberPersonal, restorePersonal, select, setUi, useUi } from './store'
 import { TopBar } from './TopBar'
+import { Viewer } from './Viewer'
 import { useShortcuts } from './useShortcuts'
 
-const TEST_ID = 'test-600-legend'
+const TEST_ID = 'test-600-panels'
 const idFromAddress = () => location.hash.match(/^#m-([a-z0-9-]+)$/)?.[1]
 
 export function App() {
@@ -35,7 +37,8 @@ export function App() {
         o.map.load('600-node test map', testMap())
       }
       select([])
-      setUi({ editing: null, tool: 'select', popup: null, filters: NO_FILTERS, ...NO_GESTURE })
+      restorePersonal(mapId)
+      setUi({ editing: null, tool: 'select', popup: null, viewer: null, filters: NO_FILTERS, ...NO_GESTURE })
       setOpened({ id: mapId, ...o })
     })
     return () => { live = false }
@@ -65,6 +68,7 @@ function Editor({ map, mapId, saveState, ...nav }: {
   const notice = useUi((s) => s.notice)
   useShortcuts(map)
   useDismissPopup()
+  useEffect(() => rememberPersonal(mapId), [mapId])
   const worthListing = snap.nodes.size > 0 || !!snap.name
   useEffect(() => { if (worthListing) rememberMap(mapId, snap.name) }, [mapId, snap.name, worthListing])
   return (
@@ -72,7 +76,9 @@ function Editor({ map, mapId, saveState, ...nav }: {
       <TopBar map={map} mapId={mapId} snap={snap} saveState={saveState} {...nav} />
       <Sidebar map={map} snap={snap} />
       <Board map={map} snap={snap} />
+      <RightColumn map={map} snap={snap} />
       <GhostView />
+      <Viewer snap={snap} />
       <div className="notice" role="status">{notice && <span>{notice}</span>}</div>
     </div>
   )

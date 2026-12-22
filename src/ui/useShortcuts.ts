@@ -12,7 +12,8 @@ export function useShortcuts(map: MapDoc) {
       const target = e.target as HTMLElement
       if (target.closest?.('input, textarea')) return
       const s = ui()
-      const busy = !!(s.drag || s.linkDraft || s.marquee || s.movingSticker || s.ghost)
+      if (s.viewer) return
+      const busy = !!(s.drag || s.linkDraft || s.marquee || s.movingSticker || s.movingMark || s.ghost)
       const key = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z' || key === 'y') {

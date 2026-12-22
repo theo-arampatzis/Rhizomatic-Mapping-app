@@ -14,6 +14,12 @@ export const DARK: Record<ColorName, string> = {
   teal: '#1C6E6C', blue: '#2A5A9E', purple: '#5A3C96', pink: '#9A346A', sand: '#6E4C2F',
 }
 
+/** Each kind of panel has its own five colors, so that markers can never be confused. */
+export const PANEL_COLORS = {
+  analysis: ['blue', 'teal', 'green', 'lime', 'yellow'],
+  ideation: ['purple', 'pink', 'red', 'orange', 'sand'],
+} as const satisfies Record<string, readonly ColorName[]>
+
 export const LINK_COLORS = { black: '#3a3a42', gray: '#97979f', ...DARK }
 export type LinkColor = keyof typeof LINK_COLORS
 export const LINK_COLOR_NAMES = Object.keys(LINK_COLORS) as LinkColor[]

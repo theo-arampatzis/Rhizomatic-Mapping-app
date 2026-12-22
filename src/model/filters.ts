@@ -14,9 +14,12 @@ export interface Filters {
   node: string | null
   /** `category` looks at one row of the "least mapped" results. */
   query: { kind: QueryKind; category?: string } | null
+  /** Items tagged with this example, or carrying this numbered marker. */
+  example: string | null
+  marker: string | null
 }
 
-export const NO_FILTERS: Filters = { categories: [], linkTypes: [], node: null, query: null }
+export const NO_FILTERS: Filters = { categories: [], linkTypes: [], node: null, query: null, example: null, marker: null }
 
 /** What stays at full opacity. */
 export interface Highlight { nodes: ReadonlySet<string>; links: ReadonlySet<string> }
@@ -70,6 +73,16 @@ function neighbourhood(snap: Snapshot, id: string): Highlight {
   return { nodes, links: new Set([...linksWithin(snap, nodes), ...own]) }
 }
 
+function carrying(snap: Snapshot, ownerId: string): Highlight {
+  const nodes = new Set<string>(), links: string[] = []
+  for (const p of snap.placements.values()) {
+    if (p.ownerId !== ownerId) continue
+    if (p.on.kind === 'node') nodes.add(p.on.id)
+    else links.push(p.on.id)
+  }
+  return { nodes, links: new Set([...linksWithin(snap, nodes), ...links]) }
+}
+
 export function queryNodes(snap: Snapshot, query: NonNullable<Filters['query']>): Set<string> {
   switch (query.kind) {
     case 'mostConnected': return new Set(mostConnected(snap).map((r) => r.node.id))
@@ -93,6 +106,9 @@ export function highlight(snap: Snapshot, f: Filters): Highlight | null {
   const types = f.linkTypes.filter((id) => id === UNTYPED_ID || snap.linkTypes.has(id))
   if (types.length) active.push(byLinkType(snap, new Set(types)))
   if (f.node && snap.nodes.has(f.node)) active.push(neighbourhood(snap, f.node))
+  for (const owner of [f.example && snap.examples.has(f.example) && f.example, f.marker && snap.markers.has(f.marker) && f.marker]) {
+    if (owner) active.push(carrying(snap, owner))
+  }
   if (f.query) {
     const nodes = queryNodes(snap, f.query)
     // A query that found nothing says so in its window; dimming everything would not help.

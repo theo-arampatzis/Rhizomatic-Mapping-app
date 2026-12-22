@@ -5,6 +5,7 @@ import { LIGHT } from '../model/palette'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Sticker } from '../model/types'
 import { LinkTypeForm } from './forms'
+import { cardPoint, ExampleCard } from './Panels'
 import { arrowEnds, LinkSample, UNTYPED } from './linkStyle'
 import { setUi, useUi, type Popup } from './store'
 
@@ -131,7 +132,8 @@ function NodeMenu({ map, snap, at }: { map: MapDoc; snap: Snapshot; at: Point })
 
 /** Windows attached to things on the map. */
 export function MapPopups({ map, snap }: { map: MapDoc; snap: Snapshot }) {
-  const { popup, view, drag, movingSticker } = useUi()
+  const { popup, view, drag, movingSticker, hidden } = useUi()
+  const card = popup?.kind === 'card' ? cardPoint(snap, popup.placementId, hidden) : null
   const toScreen = (p: Point) => ({ x: view.tx + p.x * view.zoom, y: view.ty + p.y * view.zoom })
   const curves = routeAll(snap)
   const notes = [...snap.stickers.values()].filter((s) =>
@@ -143,6 +145,7 @@ export function MapPopups({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         return p && <Note key={s.id} map={map} sticker={s} at={toScreen(p)} focus={popup?.kind === 'note' && popup.id === s.id} />
       })}
       {popup?.kind === 'link' && <LinkDialog key={popup.id} map={map} snap={snap} popup={popup} toScreen={toScreen} />}
+      {popup?.kind === 'card' && card && <Floating at={toScreen(card)} className="example-card"><ExampleCard map={map} snap={snap} placementId={popup.placementId} /></Floating>}
       {popup?.kind === 'menu' && <NodeMenu map={map} snap={snap} at={popup.at} />}
     </>
   )

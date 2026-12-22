@@ -1,6 +1,7 @@
 import type { Snapshot } from '../model/mapDoc'
 import type { Box, LinkData, NodeData, Pin, Point, Sticker } from '../model/types'
 import { contains, curvePoint, nearestOnCurve, nearestPin, pinForDrop, pinPoint, routeLink, routeToPoint, type Curve } from './links'
+import { linkMarkPoints, marksOf, tabPoint, tabsWidth } from './marks'
 import { layoutNode } from './text'
 
 export type Curves = ReadonlyMap<string, Curve>
@@ -9,7 +10,11 @@ type Ordered = { z: number; id: string }
 export const sorted = <T extends Ordered>(items: ReadonlyMap<string, T>) =>
   [...items.values()].sort((a, b) => a.z - b.z || (a.id < b.id ? -1 : 1))
 
-export const boxOf = (snap: Snapshot, node: NodeData): Box => layoutNode(node, snap.categories).box
+export function boxOf(snap: Snapshot, node: NodeData): Box {
+  const { box } = layoutNode(node, snap.categories)
+  const marks = marksOf(snap).get(node.id)
+  return marks ? { ...box, tabsTop: tabsWidth(box, marks.top.length), tabsBottom: tabsWidth(box, marks.bottom.length) } : box
+}
 
 /** Which of several links between the same two nodes each one is, centred on 0. */
 function computeLanes(links: LinkData[]) {
@@ -26,14 +31,28 @@ function computeLanes(links: LinkData[]) {
   return lanes
 }
 
-let cache = new WeakMap<Snapshot, Curves>()
-export const resetRouting = () => { cache = new WeakMap() }
+let cache: { snap: Snapshot; curves: Curves } | undefined
+export const resetRouting = () => { cache = undefined }
+
+const sameCurve = (p: Curve, q: Curve) =>
+  p.a.x === q.a.x && p.a.y === q.a.y && p.b.x === q.b.x && p.b.y === q.b.y &&
+  p.c1.x === q.c1.x && p.c1.y === q.c1.y && p.c2.x === q.c2.x && p.c2.y === q.c2.y
 
 /** The curve of every link. Links whose ends are missing are left out. */
 export function routeAll(snap: Snapshot): Curves {
-  let curves = cache.get(snap)
-  if (!curves) cache.set(snap, (curves = route(snap)))
-  return curves
+  const known = cache?.snap
+  if (known === snap) return cache!.curves
+  // Changes such as writing a proposition cannot move a link.
+  const same = known && (['nodes', 'links', 'categories', 'placements', 'examples', 'markers', 'panels'] as const).every((k) => known[k] === snap[k])
+  let curves = cache?.curves
+  if (!same) {
+    const fresh = route(snap) as Map<string, Curve>
+    // Keep unchanged curves identical, so that only links that moved are redrawn.
+    for (const [id, c] of fresh) { const old = curves?.get(id); if (old && sameCurve(old, c)) fresh.set(id, old) }
+    curves = fresh
+  }
+  cache = { snap, curves: curves! }
+  return curves!
 }
 
 export interface Shift { ids: ReadonlySet<string>; dx: number; dy: number }
@@ -113,6 +132,25 @@ export function stickerAt(snap: Snapshot, p: Point, radius: number): Sticker | u
     const q = stickerPoint(snap, curves, s)
     return q && Math.hypot(q.x - p.x, q.y - p.y) <= radius
   })
+}
+
+/** Where a marker sits on the map. */
+export function markPoint(snap: Snapshot, curves: Curves, id: string, hidden: ReadonlySet<string>): Point | null {
+  const placement = snap.placements.get(id)
+  const marks = placement && marksOf(snap, hidden).get(placement.on.id)
+  if (!marks) return null
+  if (placement.on.kind === 'link') {
+    const c = curves.get(placement.on.id), i = marks.top.findIndex((m) => m.id === id)
+    return c && i >= 0 ? linkMarkPoints(c, marks.top)[i] : null
+  }
+  const node = snap.nodes.get(placement.on.id)
+  if (!node) return null
+  const box = layoutNode(node, snap.categories).box
+  for (const side of ['top', 'bottom'] as const) {
+    const i = marks[side].findIndex((m) => m.id === id)
+    if (i >= 0) { const p = tabPoint(box, i, side); return { x: box.x + p.x, y: box.y + p.y } }
+  }
+  return null
 }
 
 /** Where something dropped at `p` would attach: a node first, then a link. */

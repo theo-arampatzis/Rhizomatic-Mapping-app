@@ -18,7 +18,7 @@ export function dragOut(down: React.PointerEvent, ghost: Omit<Ghost, 'x' | 'y'>,
     if (!dragging && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return
     dragging = true
     const p = mapPoint(e)
-    setUi({ ghost: { ...ghost, x: e.clientX, y: e.clientY }, dropTarget: p && over(p) })
+    setUi({ ghost: { ...ghost, x: e.clientX, y: e.clientY }, dropTarget: p && over(p), popup: null })
   }
   const finish = (e: PointerEvent) => {
     window.removeEventListener('pointermove', move)

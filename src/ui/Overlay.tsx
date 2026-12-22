@@ -53,7 +53,8 @@ function FillBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: Nod
   const fills = new Set(nodes.map((n) => nodeFill(n, snap.categories)))
   const current = fills.size === 1 ? [...fills][0] : undefined
   const ids = nodes.map((n) => n.id)
-  const above = view.ty + bounds.y * view.zoom - 72
+  const tabs = nodes.some((n) => boxOf(snap, n).tabsTop) ? 26 * view.zoom : 0
+  const above = view.ty + bounds.y * view.zoom - 72 - tabs
   const top = above > 8 ? above : view.ty + (bounds.y + bounds.h) * view.zoom + 36
   // Stay inside the board while its nodes are, at least partly.
   const half = (58 + (snap.categories.size + 1) * 26) / 2 + 8
@@ -73,10 +74,10 @@ function FillBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: Nod
 
 /** Controls drawn over the map at a constant size, whatever the zoom. */
 export function Overlay({ map, snap }: { map: MapDoc; snap: Snapshot }) {
-  const { view, selection, editing, drag, linkDraft, tool, marquee, ghost, movingSticker, popup } = useUi()
+  const { view, selection, editing, drag, linkDraft, tool, marquee, ghost, movingSticker, movingMark, popup } = useUi()
   const editingNode = editing && snap.nodes.get(editing.id)
   const only = selection.size === 1 ? [...selection][0] : null
-  const idle = !drag && !linkDraft && !editing && !marquee && !ghost && !movingSticker && tool === 'select'
+  const idle = !drag && !linkDraft && !editing && !marquee && !ghost && !movingSticker && !movingMark && tool === 'select'
   const node = idle && only ? snap.nodes.get(only) : undefined
   const curve = idle && only && snap.links.has(only) ? routeAll(snap).get(only) : undefined
 
@@ -84,8 +85,9 @@ export function Overlay({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const box = node && boxOf(snap, node)
   const filling = idle && !popup && snap.categories.size ? [...selection].map((id) => snap.nodes.get(id)).filter((n) => !!n) : []
   const gap = 18 / view.zoom
+  const past = (tabs?: number) => (tabs && box && tabs > box.w / 2 - 6 ? 26 : 0) // clear of marker tabs
   const dots = box && ([
-    ['top', box.x + box.w / 2, box.y - gap], ['bottom', box.x + box.w / 2, box.y + box.h + gap],
+    ['top', box.x + box.w / 2, box.y - gap - past(box.tabsTop)], ['bottom', box.x + box.w / 2, box.y + box.h + gap + past(box.tabsBottom)],
     ['left', box.x - gap, box.y + box.h / 2], ['right', box.x + box.w + gap, box.y + box.h / 2],
   ] as const)
 

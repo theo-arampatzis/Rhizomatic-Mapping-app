@@ -1,4 +1,4 @@
-import type { Category, LinkData, LinkType, NodeData, Sticker } from '../model/types'
+import type { Category, Example, LinkData, LinkType, Marker, NodeData, Panel, Placement, Proposition, Sticker } from '../model/types'
 
 const WORDS = ['Table', 'Students', 'Love', 'Rituals', 'Shared apartment', 'Kitchen', 'Borrowing', 'Silence', 'Repair',
   'Hosting a dinner', 'Doorway', 'Neighbours', 'Laundry day', 'Trust', 'Leaving a note', 'Plants', 'Privacy',
@@ -45,5 +45,18 @@ export function testMap(count = 600) {
     id: `s${i}`, kind: i % 2 ? 'star' : 'question', on: { kind: 'node', id: `t${i * 19}` }, z: count * 3 + i,
     pin: { side: 'top', t: 0.95 }, text: i % 2 ? undefined : `Is this still true for ${WORDS[i % WORDS.length].toLowerCase()}?`,
   }))
-  return { nodes, links, stickers, categories: CATEGORIES, linkTypes: LINK_TYPES }
+  const panels: Panel[] = [
+    { id: 'p0', kind: 'analysis', name: 'Tables', color: 'blue', z: 0 },
+    { id: 'p1', kind: 'ideation', name: 'Research questions', color: 'purple', z: 1 },
+  ]
+  const examples = ['Small table', 'Improvised table', 'Cube table', 'Rope table'].map((name, i): Example =>
+    ({ id: `e${i}`, panelId: 'p0', name, symbol: 'ABCD'[i], z: i }))
+  const markers = Array.from({ length: 8 }, (_, i): Marker => ({ id: `m${i}`, panelId: 'p1', number: i + 1, order: i, z: i }))
+  const propositions = markers.map((m, i): Proposition => ({ id: `r${i}`, markerId: m.id, text: `What would ${WORDS[i].toLowerCase()} look like here?`, z: i }))
+  const placements: Placement[] = []
+  for (let i = 0; i < 160; i++) {
+    const ownerId = i % 2 ? `e${i % 4}` : `m${(i / 2) % 8}`, id = `t${Math.floor(rnd() * count)}`
+    placements.push({ id: `${ownerId}@${id}`, ownerId, on: { kind: 'node', id }, order: i, z: i })
+  }
+  return { nodes, links, stickers, categories: CATEGORIES, linkTypes: LINK_TYPES, panels, examples, markers, propositions, placements }
 }

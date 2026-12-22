@@ -1,5 +1,7 @@
 import * as Y from 'yjs'
-import type { Category, Endpoint, LinkData, LinkType, NodeData, NodeType, Pin, Sticker } from './types'
+import type {
+  Category, Endpoint, Example, ExampleFile, LinkData, LinkType, Marker, NodeData, NodeType, Panel, PanelKind, Pin, Placement, Proposition, Sticker,
+} from './types'
 
 export const SCHEMA_VERSION = 1
 
@@ -10,10 +12,20 @@ export interface Snapshot {
   categories: ReadonlyMap<string, Category>
   linkTypes: ReadonlyMap<string, LinkType>
   stickers: ReadonlyMap<string, Sticker>
+  panels: ReadonlyMap<string, Panel>
+  examples: ReadonlyMap<string, Example>
+  files: ReadonlyMap<string, ExampleFile>
+  markers: ReadonlyMap<string, Marker>
+  propositions: ReadonlyMap<string, Proposition>
+  placements: ReadonlyMap<string, Placement>
 }
 
-type Collection = 'nodes' | 'links' | 'categories' | 'linkTypes' | 'stickers'
-const COLLECTIONS: Collection[] = ['nodes', 'links', 'categories', 'linkTypes', 'stickers']
+type Collection = Exclude<keyof Snapshot, 'name'>
+const COLLECTIONS: Collection[] = [
+  'nodes', 'links', 'categories', 'linkTypes', 'stickers', 'panels', 'examples', 'files', 'markers', 'propositions', 'placements',
+]
+
+const SYMBOLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz123456789'
 
 /**
  * A node's categories are separate keys rather than one list, so that two people
@@ -42,7 +54,7 @@ export class MapDoc {
   private readonly meta: Y.Map<unknown>
   private readonly undoManager: Y.UndoManager
   private listeners = new Set<() => void>()
-  private snap: Snapshot = { name: '', nodes: new Map(), links: new Map(), categories: new Map(), linkTypes: new Map(), stickers: new Map() }
+  private snap = { name: '', ...Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])) } as unknown as Snapshot
 
   constructor(doc = new Y.Doc()) {
     this.doc = doc
@@ -216,24 +228,105 @@ export class MapDoc {
   setChecked(id: string, checked: boolean) { this.patch('stickers', id, { checked: checked || undefined }) }
   setKeepOpen(id: string, keepOpen: boolean) { this.patch('stickers', id, { keepOpen: keepOpen || undefined }) }
 
-  /** Delete items, together with every link and sticker attached to them. */
+  // Panels
+
+  addPanel(kind: PanelKind, init: { name: string; color: Panel['color'] }): string { return this.add('panels', { kind, ...init }) }
+  updatePanel(id: string, change: Partial<Pick<Panel, 'name' | 'color'>>) { this.patch('panels', id, change) }
+
+  /** A new example gets the next free letter. */
+  addExample(panelId: string): string {
+    const used = new Set(this.examplesIn(panelId).map((e) => e.symbol))
+    return this.add('examples', { panelId, name: '', symbol: Array.from(SYMBOLS).find((c) => !used.has(c)) ?? '•' })
+  }
+  updateExample(id: string, change: Partial<Pick<Example, 'name' | 'symbol'>>, merge = false) { this.patch('examples', id, change, merge) }
+  addFile(exampleId: string, init: Pick<ExampleFile, 'name' | 'assetId' | 'mime' | 'url'>): string { return this.add('files', { exampleId, ...init }) }
+
+  /** A new marker gets the number after the highest. Gaps left by deleted markers stay. */
+  addMarker(panelId: string): string {
+    const id = newId(), z = this.nextZ()
+    const others = this.markersIn(panelId)
+    this.act(() => {
+      this.data.markers.set(id, toYMap({
+        panelId, z, number: Math.max(0, ...others.map((m) => m.number)) + 1, order: Math.max(0, ...others.map((m) => m.order)) + 1,
+      }))
+      this.data.propositions.set(newId(), toYMap({ markerId: id, text: '', z }))
+    })
+    return id
+  }
+  setMarkerNumber(id: string, number: number) { this.patch('markers', id, { number }) }
+
+  /** Move a marker's group before another one, or to the end. */
+  moveMarker(id: string, beforeId: string | null) {
+    const marker = this.snap.markers.get(id)
+    if (marker) this.reorder('markers', this.markersIn(marker.panelId), id, beforeId)
+  }
+
+  addProposition(markerId: string): string { return this.add('propositions', { markerId, text: '' }) }
+  setProposition(id: string, text: string, merge: boolean) { this.patch('propositions', id, { text }, merge) }
+
+  /** Put an example or marker on one or more items. Each item carries it at most once. */
+  place(ownerId: string, targets: Endpoint[]) {
+    const fresh = targets.filter((on) => !this.snap.placements.has(placementId(ownerId, on)))
+    if (!fresh.length) return
+    let order = Math.max(0, ...this.placementsOf(ownerId).map((p) => p.order))
+    const z = this.nextZ()
+    this.act(() => {
+      for (const on of fresh) this.data.placements.set(placementId(ownerId, on), toYMap({ ownerId, on, order: ++order, z }))
+    })
+  }
+
+  /** Move a marker already on the map to another item, keeping its place in the list. */
+  movePlacement(id: string, on: Endpoint) {
+    const p = this.snap.placements.get(id)
+    if (!p) return
+    const next = placementId(p.ownerId, on)
+    this.act(() => {
+      this.data.placements.delete(id)
+      if (next === id || !this.snap.placements.has(next)) this.data.placements.set(next, toYMap({ ownerId: p.ownerId, on, order: p.order, z: p.z }))
+    })
+  }
+
+  reorderPlacement(id: string, beforeId: string | null) {
+    const p = this.snap.placements.get(id)
+    if (p) this.reorder('placements', this.placementsOf(p.ownerId), id, beforeId)
+  }
+
+  examplesIn = (panelId: string) => [...this.snap.examples.values()].filter((e) => e.panelId === panelId).sort((a, b) => a.z - b.z)
+  markersIn = (panelId: string) => [...this.snap.markers.values()].filter((m) => m.panelId === panelId).sort((a, b) => a.order - b.order || a.z - b.z)
+  placementsOf = (ownerId: string) => [...this.snap.placements.values()].filter((p) => p.ownerId === ownerId).sort((a, b) => a.order - b.order || a.z - b.z)
+
+  private reorder(collection: 'markers' | 'placements', items: { id: string; order: number }[], id: string, beforeId: string | null) {
+    if (id === beforeId) return
+    const rest = items.filter((i) => i.id !== id)
+    const at = beforeId ? rest.findIndex((i) => i.id === beforeId) : rest.length
+    if (at < 0) return
+    const before = rest[at - 1]?.order, after = rest[at]?.order
+    const order = before === undefined ? (after ?? 1) - 1 : after === undefined ? before + 1 : (before + after) / 2
+    this.patch(collection, id, { order })
+  }
+
+  /** Delete items, together with everything attached to them or inside them. */
   remove(ids: Iterable<string>) {
     const doomed = new Set(ids)
-    for (let grew = true; grew; ) {
-      grew = false
-      for (const link of this.snap.links.values()) {
-        if (!doomed.has(link.id) && (doomed.has(link.from.id) || doomed.has(link.to.id))) {
-          doomed.add(link.id)
-          grew = true
-        }
+    if (!doomed.size) return
+    const s = this.snap
+    const parts: [ReadonlyMap<string, { id: string }>, (item: any) => string[]][] = [
+      [s.links, (l: LinkData) => [l.from.id, l.to.id]],
+      [s.examples, (e: Example) => [e.panelId]],
+      [s.markers, (m: Marker) => [m.panelId]],
+      [s.files, (f: ExampleFile) => [f.exampleId]],
+      [s.propositions, (p: Proposition) => [p.markerId]],
+      [s.stickers, (x: Sticker) => [x.on.id]],
+      [s.placements, (p: Placement) => [p.ownerId, p.on.id]],
+    ]
+    for (let size = 0; size !== doomed.size; ) {
+      size = doomed.size
+      for (const [items, needs] of parts) {
+        for (const item of items.values()) if (needs(item).some((id) => doomed.has(id))) doomed.add(item.id)
       }
     }
-    for (const s of this.snap.stickers.values()) if (doomed.has(s.on.id)) doomed.add(s.id)
-    if (!doomed.size) return
     this.act(() => {
-      for (const id of doomed) {
-        for (const c of ['nodes', 'links', 'stickers'] as const) if (this.data[c].has(id)) this.data[c].delete(id)
-      }
+      for (const id of doomed) for (const c of COLLECTIONS) if (this.data[c].has(id)) this.data[c].delete(id)
     })
   }
 
@@ -301,6 +394,9 @@ export class MapDoc {
 
   private emit() { for (const fn of this.listeners) fn() }
 }
+
+/** Fixed by what it connects, so two people doing the same thing don't create it twice. */
+const placementId = (ownerId: string, on: Endpoint) => `${ownerId}@${on.id}`
 
 function toYMap(values: object) {
   const map = new Y.Map<unknown>()

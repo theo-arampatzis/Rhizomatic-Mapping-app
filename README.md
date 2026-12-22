@@ -4,7 +4,7 @@ A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
 thinking developed by Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
-**Status: phase 3 of 6.** Maps are saved in your own browser.
+**Status: phase 4 of 6.** Maps are saved in your own browser.
 
 ## Run it
 
@@ -36,7 +36,9 @@ Then open the address it prints, usually http://localhost:5173.
 - Question marks with notes and a list, and stars
 - Filters: click categories, link types or an item to highlight what belongs to it
 - Queries: most connected, floating islands, half islands and least mapped categories
-- Search by text or category, ignoring case and accents
+- Analysis panels: examples with images, audio, video, PDFs and web links, and lettered markers
+- Ideation panels: numbered markers, live lists of items, and propositions
+- Search by text, category or example, ignoring case and accents
 - Multi-select, move, delete, undo and redo
 - Automatic saving, and a list of maps opened in this browser
 - A 600-node test map, under **Maps**
@@ -46,7 +48,7 @@ Then open the address it prints, usually http://localhost:5173.
 1. **Single-user map** (done)
 2. **Legend** (done): categories, link types, labels, link-to-link, question marks, stars, search
 3. **Views and queries** (done)
-4. Analysis and Ideation panels
+4. **Analysis and Ideation panels** (done)
 5. Collaboration
 6. PDF export
 
@@ -67,5 +69,5 @@ Decisions worth knowing before changing things:
 - **Colors are stored by name**, so shades can be tuned in `src/model/palette.ts`.
 - **Personal state stays out of the document**: view, tool and selection live in
   `src/ui/store.ts`.
-- **Image files are stored separately**, to keep the document small enough to sync.
+- **Uploaded files are stored separately** (images up to 20 MB, other files up to 50 MB), to keep the document small enough to sync.
 - **Panning and zooming skip React**, which keeps 600 nodes smooth.

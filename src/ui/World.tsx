@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { curveBetween, curvePath, curvePoint, routeToPoint, shapeLink, type Curve } from '../geometry/links'
+import { linkMarkPoints, marksOf } from '../geometry/marks'
 import { boxOf, routeAll, routeDragged, sorted, stickerPoint } from '../geometry/routing'
 import { textWidth } from '../geometry/text'
 import { currentHighlight } from '../model/filters'
@@ -8,7 +9,7 @@ import type { Snapshot } from '../model/mapDoc'
 import { LINK_COLORS } from '../model/palette'
 import type { LinkData, LinkType, Sticker } from '../model/types'
 import { arrowEnds, strokeProps, UNTYPED } from './linkStyle'
-import { NodeView } from './NodeView'
+import { MarkView, NodeView } from './NodeView'
 import { StickerIcon } from './stickers'
 import { useUi, type LinkDraft } from './store'
 
@@ -69,20 +70,24 @@ export function World({ snap }: { snap: Snapshot }) {
     return useUi.subscribe((s, prev) => { if (s.view !== prev.view) apply() })
   }, [])
 
-  const { selection, drag, draft, marquee, editingId, epoch, dropTarget, movingSticker, filters } = useUi(useShallow((s) => ({
+  const { selection, drag, draft, marquee, editingId, epoch, dropTarget, movingSticker, filters, hidden, movingMark } = useUi(useShallow((s) => ({
     selection: s.selection, drag: s.drag, draft: s.linkDraft, marquee: s.marquee, dropTarget: s.dropTarget,
-    editingId: s.editing?.id, epoch: s.fontEpoch, movingSticker: s.movingSticker, filters: s.filters,
+    editingId: s.editing?.id, epoch: s.fontEpoch, movingSticker: s.movingSticker, filters: s.filters, hidden: s.hidden, movingMark: s.movingMark,
   })))
 
   const nodes = useMemo(() => sorted(snap.nodes), [snap.nodes])
   const links = useMemo(() => sorted(snap.links), [snap.links])
   const stickers = useMemo(() => sorted(snap.stickers), [snap.stickers])
   const curves = drag ? routeDragged(snap, drag) : routeAll(snap)
+  const marks = marksOf(snap, hidden)
+  const selectedMark = [...selection].find((id) => snap.placements.has(id))
+  const markedOn = selectedMark && snap.placements.get(selectedMark)!.on.id
   const lit = currentHighlight(snap, filters)
   const draftPath = draft && draftCurve(snap, draft)
 
   return (
-    <g ref={root}>
+    <g ref={root} className={movingMark ? 'moving-mark' : undefined}>
+      {movingMark && <style>{`[data-mark="${CSS.escape(movingMark)}"] { opacity: .25 }`}</style>}
       {links.map((l) => {
         const curve = curves.get(l.id)
         return curve && l.id !== draft?.relink?.linkId && (
@@ -93,7 +98,7 @@ export function World({ snap }: { snap: Snapshot }) {
       {nodes.map((n) => {
         const moving = drag?.ids.has(n.id)
         return (
-          <NodeView key={n.id} node={n} categories={snap.categories} dx={moving ? drag!.dx : 0} dy={moving ? drag!.dy : 0} epoch={epoch}
+          <NodeView key={n.id} node={n} marks={marks.get(n.id)} selectedMark={markedOn === n.id ? selectedMark : undefined} categories={snap.categories} dx={moving ? drag!.dx : 0} dy={moving ? drag!.dy : 0} epoch={epoch}
             selected={selection.has(n.id)} target={dropTarget === n.id} editing={n.id === editingId} dim={!!lit && !lit.nodes.has(n.id)} />
         )
       })}
@@ -101,6 +106,16 @@ export function World({ snap }: { snap: Snapshot }) {
         const p = movingSticker?.id === s.id ? movingSticker.to : stickerPoint(snap, curves, s, drag)
         return p && <StickerView key={s.id} sticker={s} x={p.x} y={p.y} selected={selection.has(s.id)}
           dim={!!lit && !lit[s.on.kind === 'node' ? 'nodes' : 'links'].has(s.on.id)} />
+      })}
+      {links.map((l) => {
+        const own = marks.get(l.id)?.top, curve = own && curves.get(l.id)
+        return own && curve && (
+          <g key={l.id} className={lit && !lit.links.has(l.id) ? 'link dim' : 'link'}>
+            {linkMarkPoints(curve, own).map((p, i) => (
+              <g key={own[i].id}><circle cx={p.x} cy={p.y} r={14} className="link-mark-base" /><MarkView mark={own[i]} x={p.x} y={p.y} selected={own[i].id === selectedMark} /></g>
+            ))}
+          </g>
+        )
       })}
       {draftPath && <path className="link-draft" d={curvePath(draftPath)} />}
       {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}

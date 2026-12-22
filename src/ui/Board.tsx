@@ -3,12 +3,14 @@ import { contains, curveTouches, pinForDrop } from '../geometry/links'
 import { attachAt, boxOf, nodeAt, routeAll, stickerAt, stickerPoint } from '../geometry/routing'
 import { boundsOf, fitView, toWorld, zoomAt } from '../geometry/view'
 import { currentHighlight } from '../model/filters'
+import { DARK } from '../model/palette'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Side } from '../model/types'
 import { addImages } from './images'
 import { MiniMap } from './MiniMap'
 import { Overlay } from './Overlay'
 import { placeSticker } from './stickers'
+import { markTarget } from './Panels'
 import { QueryResults } from './Queries'
 import { clearFilters, NO_GESTURE, placeNode, select, setFilters, setUi, ui, useUi } from './store'
 import { World } from './World'
@@ -20,12 +22,21 @@ type Gesture =
   | { kind: 'marquee'; start: Point; base: ReadonlySet<string> }
   | { kind: 'link' }
   | { kind: 'sticker'; id: string }
+  | { kind: 'mark'; id: string; start: Point; moved: boolean }
 
 const DRAG_THRESHOLD = 4
 const PIN_TOLERANCE = 12
 const STICKER_RADIUS = 14
 /** Wait this long after a click before dimming, so a double-click to edit doesn't flash. */
 const DOUBLE_CLICK_WAIT = 220
+
+/** How a marker on the map looks, to draw it under the pointer. */
+function markLook(snap: Snapshot, placementId: string) {
+  const owner = snap.placements.get(placementId)?.ownerId ?? ''
+  const example = snap.examples.get(owner), marker = snap.markers.get(owner)
+  const panel = snap.panels.get((example ?? marker)?.panelId ?? '')
+  return panel ? { kind: panel.kind, symbol: example?.symbol ?? String(marker!.number), color: DARK[panel.color] } : null
+}
 
 export function fitMap(snap: Snapshot) {
   const { size } = ui()
@@ -169,6 +180,13 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       return
     }
 
+    const mark = target.closest('[data-mark]')?.getAttribute('data-mark')
+    if (mark && snap.placements.has(mark)) {
+      gesture.current = { kind: 'mark', id: mark, start: p, moved: false }
+      select([mark])
+      return
+    }
+
     const sticker = stickerAt(snap, w, STICKER_RADIUS)
     const id = sticker?.id ?? nodeAt(snap, w)?.id ?? target.closest('[data-link]')?.getAttribute('data-link')
     if (id) {
@@ -204,6 +222,11 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     if (g.kind === 'pan') {
       setUi({ view: { ...view, tx: view.tx + p.x - g.last.x, ty: view.ty + p.y - g.last.y } })
       g.last = p
+    } else if (g.kind === 'mark') {
+      if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return
+      g.moved = true
+      const look = markLook(snap, g.id)
+      if (look) setUi({ movingMark: g.id, ghost: { kind: 'mark', x: e.clientX, y: e.clientY, mark: look }, dropTarget: markTarget(map, look.kind, w)?.id ?? null })
     } else if (g.kind === 'press') {
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return
       if (snap.stickers.has(g.id)) {
@@ -245,7 +268,21 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     setPanning(false)
     if (!g) return
     const { drag, linkDraft, selection, view } = ui()
-    if (g.kind === 'press') {
+    if (g.kind === 'mark') {
+      const look = markLook(snap, g.id), placement = snap.placements.get(g.id)
+      setUi({ movingMark: null, ghost: null, dropTarget: null })
+      if (!look || !placement) return
+      if (g.moved) {
+        const on = markTarget(map, look.kind, toWorld(view, local(e)))
+        // Let go over nothing: the marker goes back to its panel.
+        if (on) map.movePlacement(g.id, on)
+        else map.remove([g.id])
+        select([])
+      } else if (look.kind === 'analysis') {
+        setFilters({ example: placement.ownerId, node: null })
+        setUi({ popup: { kind: 'card', placementId: g.id } })
+      } else setFilters({ marker: placement.ownerId, node: null })
+    } else if (g.kind === 'press') {
       if (g.additive && g.wasSelected) select([...selection].filter((id) => id !== g.id))
       else if (!g.additive) {
         select([g.id])
@@ -279,7 +316,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const onPointerCancel = () => {
     gesture.current = null
     setPanning(false)
-    setUi(NO_GESTURE)
+    setUi({ ...NO_GESTURE, ghost: null })
   }
 
   const cursor = panning ? 'grabbing' : tool === 'hand' || spaceHeld ? 'grab' : tool === 'select' && !dropping ? 'default' : 'crosshair'
@@ -291,7 +328,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         clearTimeout(clickTimer.current)
         if ((e.target as Element).closest('[data-ui]') || ui().tool !== 'select') return
         const p = toWorld(ui().view, local(e))
-        if (stickerAt(snap, p, STICKER_RADIUS)) return
+        if (stickerAt(snap, p, STICKER_RADIUS) || (e.target as Element).closest('[data-mark]')) return
         const n = nodeAt(snap, p)
         const linkId = !n && [...ui().selection][0]
         if (linkId && snap.links.has(linkId)) setUi({ popup: { kind: 'link', id: linkId, editLabel: true } })

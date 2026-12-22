@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { NO_FILTERS, type Filters } from '../model/filters'
-import type { MapDoc } from '../model/mapDoc'
-import type { Box, Endpoint, Pin, Point, Sticker } from '../model/types'
+import type { MapDoc, Snapshot } from '../model/mapDoc'
+import type { Box, Endpoint, PanelKind, Pin, Point, Sticker } from '../model/types'
 import type { View } from '../geometry/view'
 
 /** The one small window that can be open at a time. A click elsewhere closes it. */
@@ -11,11 +11,17 @@ export type Popup =
   | { kind: 'menu'; at: Point }
   | { kind: 'category'; id?: string; top: number; applyTo?: string[] }
   | { kind: 'linkType'; id?: string; top: number }
+  | { kind: 'panel'; panelKind: PanelKind; id?: string; top: number }
+  | { kind: 'example'; id: string; top: number }
+  | { kind: 'marker'; id: string; top: number }
+  /** The small card beside an Analysis marker on the map. */
+  | { kind: 'card'; placementId: string }
   | { kind: 'questions' }
   | { kind: 'shortcuts' }
 
 /** Something being dragged out of the toolbar or legend. */
-export interface Ghost { kind: 'rectangle' | 'thought' | Sticker['kind'] | 'category'; x: number; y: number; name?: string; color?: string }
+export interface Ghost { kind: 'rectangle' | 'thought' | Sticker['kind'] | 'category' | 'mark'; x: number; y: number; name?: string; color?: string
+  mark?: { kind: PanelKind; symbol: string; color: string } }
 
 export type Tool = 'select' | 'hand' | 'rectangle' | 'thought' | 'link' | 'question' | 'star'
 
@@ -43,6 +49,12 @@ interface UiState {
   ghost: Ghost | null
   popup: Popup | null
   movingSticker: { id: string; to: Point } | null
+  movingMark: string | null
+  /** Examples and markers this user has hidden on the map. */
+  hidden: ReadonlySet<string>
+  /** Panels to show open, latest first. Null until the user chooses. */
+  openPanels: readonly string[] | null
+  viewer: { exampleId: string; fileId: string } | null
   spaceHeld: boolean
   fontEpoch: number
   notice: string | null
@@ -62,6 +74,10 @@ export const useUi = create<UiState>(() => ({
   ghost: null,
   popup: null,
   movingSticker: null,
+  movingMark: null,
+  hidden: new Set<string>(),
+  openPanels: null,
+  viewer: null,
   spaceHeld: false,
   fontEpoch: 0,
   notice: null,
@@ -81,6 +97,49 @@ export function toggleFilter(kind: 'categories' | 'linkTypes', id: string) {
   setFilters({ [kind]: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] })
 }
 
+/** Highlight one example or marker, or stop if it is already highlighted. */
+export const toggleOwner = (kind: 'example' | 'marker', id: string) => setFilters({ [kind]: ui().filters[kind] === id ? null : id })
+
+export function toggleHidden(id: string) {
+  const hidden = new Set(ui().hidden)
+  if (!hidden.delete(id)) hidden.add(id)
+  setUi({ hidden })
+}
+
+/** At most two panels are open at a time. */
+export function visiblePanels(snap: Snapshot, chosen: readonly string[] | null): readonly string[] {
+  return chosen ?? [...snap.panels.values()].sort((a, b) => a.z - b.z).slice(0, 2).map((p) => p.id)
+}
+
+export function openPanel(map: MapDoc, id: string) {
+  const { panels } = map.getSnapshot()
+  const others = visiblePanels(map.getSnapshot(), ui().openPanels).filter((p) => p !== id && panels.has(p))
+  setUi({ openPanels: [id, ...others].slice(0, 2) })
+}
+
+export function togglePanel(map: MapDoc, id: string) {
+  const open = visiblePanels(map.getSnapshot(), ui().openPanels)
+  if (open.includes(id)) setUi({ openPanels: open.filter((p) => p !== id) })
+  else openPanel(map, id)
+}
+
+const personalKey = (mapId: string) => `rm-view-${mapId}`
+
+/** Hidden markers and open panels are remembered per map, in this browser only. */
+export function restorePersonal(mapId: string) {
+  let saved: { hidden?: unknown; openPanels?: unknown } = {}
+  try { saved = JSON.parse(localStorage.getItem(personalKey(mapId)) ?? '{}') ?? {} } catch { /* start fresh */ }
+  setUi({
+    hidden: new Set(Array.isArray(saved.hidden) ? saved.hidden.map(String) : []),
+    openPanels: Array.isArray(saved.openPanels) ? saved.openPanels.map(String) : null,
+  })
+}
+
+export const rememberPersonal = (mapId: string) => useUi.subscribe((s, prev) => {
+  if (s.hidden === prev.hidden && s.openPanels === prev.openPanels) return
+  try { localStorage.setItem(personalKey(mapId), JSON.stringify({ hidden: [...s.hidden], openPanels: s.openPanels })) } catch { /* only a convenience */ }
+})
+
 let noticeTimer: ReturnType<typeof setTimeout>
 export function notify(notice: string) {
   setUi({ notice })
@@ -89,7 +148,7 @@ export function notify(notice: string) {
 }
 
 /** Everything a gesture may have left on screen. */
-export const NO_GESTURE = { drag: null, linkDraft: null, marquee: null, dropTarget: null, movingSticker: null }
+export const NO_GESTURE = { drag: null, linkDraft: null, marquee: null, dropTarget: null, movingSticker: null, movingMark: null }
 
 /** Glide to a view, unless the user prefers less motion or moves the map meanwhile. */
 export function glideTo(to: View) {
