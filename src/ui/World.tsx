@@ -1,49 +1,59 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { curvePath, routeLink, routeToPoint, type Curve } from '../geometry/links'
-import { layoutNode } from '../geometry/text'
+import { curveBetween, curvePath, curvePoint, routeToPoint, shapeLink, type Curve } from '../geometry/links'
+import { boxOf, routeAll, routeDragged, sorted, stickerPoint } from '../geometry/routing'
+import { textWidth } from '../geometry/text'
 import type { Snapshot } from '../model/mapDoc'
-import type { Box, LinkData, NodeData } from '../model/types'
+import { LINK_COLORS } from '../model/palette'
+import type { LinkData, LinkType, Sticker } from '../model/types'
+import { arrowEnds, strokeProps, UNTYPED } from './linkStyle'
 import { NodeView } from './NodeView'
-import { useUi } from './store'
+import { StickerIcon } from './stickers'
+import { useUi, type LinkDraft } from './store'
 
-const LinkView = memo(function LinkView({ id, path, selected }: { id: string; path: string; selected: boolean }) {
+const LABEL_SIZE = 14
+
+interface LinkProps { link: LinkData; type?: LinkType; curve: Curve; selected: boolean; target: boolean; epoch: number }
+
+const LinkView = memo(function LinkView({ link, type, curve, selected, target }: LinkProps) {
+  const look = type ?? UNTYPED
+  const label = link.label?.trim()
+  const labelWidth = label ? textWidth(label, LABEL_SIZE, true) : 0
+  const { path, lines, heads, middle } = shapeLink(curve, arrowEnds(look, link), look.width, label ? { w: labelWidth + 14, h: 22 } : null)
+  const color = LINK_COLORS[look.color]
   return (
-    <g data-link={id} className={selected ? 'link selected' : 'link'}>
+    <g data-link={link.id} className="link">
       <path d={path} className="link-hit" />
-      {selected && <path d={path} className="link-halo" />}
-      <path d={path} className="link-line" />
+      {(selected || target) && <path d={path} className="link-halo" />}
+      <path d={lines} className="link-line" {...strokeProps(look)} />
+      {heads && <path d={heads} className="link-heads" fill={color} stroke={color} />}
+      {label && (
+        <g transform={`translate(${middle.x} ${middle.y})`}>
+          <rect x={-labelWidth / 2 - 7} y={-11} width={labelWidth + 14} height={22} className="link-label-hit" />
+          <text y={LABEL_SIZE * 0.35} className="link-label">{label}</text>
+        </g>
+      )}
     </g>
   )
 })
 
-/** Which of several links between the same two nodes each one is, centred on 0. */
-function computeLanes(links: LinkData[]) {
-  const groups = new Map<string, string[]>()
-  for (const l of links) {
-    const key = l.from.id < l.to.id ? `${l.from.id} ${l.to.id}` : `${l.to.id} ${l.from.id}`
-    const g = groups.get(key)
-    if (g) g.push(l.id)
-    else groups.set(key, [l.id])
-  }
-  const lanes = new Map<string, number>()
-  for (const g of groups.values()) if (g.length > 1) g.forEach((id, i) => lanes.set(id, i - (g.length - 1) / 2))
-  return lanes
-}
+const StickerView = memo(function StickerView({ sticker, x, y, selected }: { sticker: Sticker; x: number; y: number; selected: boolean }) {
+  return (
+    <g data-sticker={sticker.id} className={sticker.checked ? 'sticker checked' : 'sticker'} transform={`translate(${x} ${y})`}>
+      {selected && <circle r={16} className="sticker-ring" />}
+      <g className="mark"><StickerIcon kind={sticker.kind} /></g>
+      {sticker.checked && <path d="M3 6 6.5 9.5 12.5 2.5" className="tick" />}
+    </g>
+  )
+})
 
-const byZ = (a: { z: number; id: string }, b: { z: number; id: string }) => a.z - b.z || (a.id < b.id ? -1 : 1)
-export const sorted = <T extends { z: number; id: string }>(items: ReadonlyMap<string, T>) => [...items.values()].sort(byZ)
-
-/** Curves of all links in a map, for hit-testing outside React. */
-export function currentCurves(snap: Snapshot): Map<string, Curve> {
-  const links = sorted(snap.links)
-  const lanes = computeLanes(links)
-  const out = new Map<string, Curve>()
-  for (const l of links) {
-    const a = snap.nodes.get(l.from.id), b = snap.nodes.get(l.to.id)
-    if (a && b) out.set(l.id, routeLink(layoutNode(a).box, layoutNode(b).box, l.fromPin, l.toPin, lanes.get(l.id)))
+export function draftCurve(snap: Snapshot, draft: LinkDraft): Curve | null {
+  if (draft.fixed.kind === 'link') {
+    const c = routeAll(snap).get(draft.fixed.id)
+    return c ? curveBetween(curvePoint(c, draft.fixed.t), { x: 0, y: 0 }, draft.to, null) : null
   }
-  return out
+  const node = snap.nodes.get(draft.fixed.id)
+  return node ? routeToPoint(boxOf(snap, node), draft.to, draft.fixedPin) : null
 }
 
 export function World({ snap }: { snap: Snapshot }) {
@@ -58,51 +68,38 @@ export function World({ snap }: { snap: Snapshot }) {
     return useUi.subscribe((s, prev) => { if (s.view !== prev.view) apply() })
   }, [])
 
-  const { selection, drag, draft, marquee, editingId, epoch } = useUi(useShallow((s) => ({
-    selection: s.selection, drag: s.drag, draft: s.linkDraft, marquee: s.marquee,
-    editingId: s.editing?.id, epoch: s.fontEpoch,
+  const { selection, drag, draft, marquee, editingId, epoch, dropTarget, movingSticker } = useUi(useShallow((s) => ({
+    selection: s.selection, drag: s.drag, draft: s.linkDraft, marquee: s.marquee, dropTarget: s.dropTarget,
+    editingId: s.editing?.id, epoch: s.fontEpoch, movingSticker: s.movingSticker,
   })))
 
   const nodes = useMemo(() => sorted(snap.nodes), [snap.nodes])
   const links = useMemo(() => sorted(snap.links), [snap.links])
-  const lanes = useMemo(() => computeLanes(links), [links])
-  const paths = useMemo(() => {
-    const out = new Map<string, string>()
-    for (const [id, c] of currentCurves(snap)) out.set(id, curvePath(c))
-    return out
-  }, [snap.nodes, snap.links, epoch])
+  const stickers = useMemo(() => sorted(snap.stickers), [snap.stickers])
+  const curves = drag ? routeDragged(snap, drag) : routeAll(snap)
+  const draftPath = draft && draftCurve(snap, draft)
 
-  const boxOf = (n: NodeData): Box => {
-    const { box } = layoutNode(n)
-    return drag?.ids.has(n.id) ? { ...box, x: box.x + drag.dx, y: box.y + drag.dy } : box
-  }
-
-  const pathOf = (l: LinkData) => {
-    if (drag && (drag.ids.has(l.from.id) || drag.ids.has(l.to.id))) {
-      const a = snap.nodes.get(l.from.id), b = snap.nodes.get(l.to.id)
-      return a && b && curvePath(routeLink(boxOf(a), boxOf(b), undefined, undefined, lanes.get(l.id)))
-    }
-    return paths.get(l.id)
-  }
-
-  const fixed = draft && snap.nodes.get(draft.fixedId)
-  const over = draft?.overId ? snap.nodes.get(draft.overId) : undefined
   return (
     <g ref={root}>
       {links.map((l) => {
-        const path = l.id !== draft?.relink?.linkId && pathOf(l)
-        return path && <LinkView key={l.id} id={l.id} path={path} selected={selection.has(l.id)} />
+        const curve = curves.get(l.id)
+        return curve && l.id !== draft?.relink?.linkId && (
+          <LinkView key={l.id} link={l} type={l.typeId ? snap.linkTypes.get(l.typeId) : undefined} curve={curve} epoch={epoch}
+            selected={selection.has(l.id)} target={dropTarget === l.id} />
+        )
       })}
       {nodes.map((n) => {
         const moving = drag?.ids.has(n.id)
         return (
-          <NodeView key={n.id} node={n} dx={moving ? drag!.dx : 0} dy={moving ? drag!.dy : 0} epoch={epoch}
-            selected={selection.has(n.id)} target={n === over} editing={n.id === editingId} />
+          <NodeView key={n.id} node={n} categories={snap.categories} dx={moving ? drag!.dx : 0} dy={moving ? drag!.dy : 0} epoch={epoch}
+            selected={selection.has(n.id)} target={dropTarget === n.id} editing={n.id === editingId} />
         )
       })}
-      {draft && fixed && (
-        <path className="link-draft" d={curvePath(routeToPoint(layoutNode(fixed).box, draft.to, draft.fixedPin))} />
-      )}
+      {stickers.map((s) => {
+        const p = movingSticker?.id === s.id ? movingSticker.to : stickerPoint(snap, curves, s, drag)
+        return p && <StickerView key={s.id} sticker={s} x={p.x} y={p.y} selected={selection.has(s.id)} />
+      })}
+      {draftPath && <path className="link-draft" d={curvePath(draftPath)} />}
       {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
     </g>
   )

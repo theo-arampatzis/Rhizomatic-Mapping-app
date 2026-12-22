@@ -69,7 +69,8 @@ export interface RecentMap { id: string; name: string; at: number }
 export function recentMaps(): RecentMap[] {
   try {
     const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(list) ? list : []
+    // Generated test maps have their own entry in the menu.
+    return Array.isArray(list) ? list.filter((m) => !String(m?.id).startsWith('test-')) : []
   } catch {
     return []
   }

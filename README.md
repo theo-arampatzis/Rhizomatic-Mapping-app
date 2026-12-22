@@ -4,7 +4,7 @@ A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
 thinking developed by Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
-**Status: phase 1 of 6, the single-user map.** Maps are saved in your own browser.
+**Status: phase 2 of 6.** Maps are saved in your own browser.
 
 ## Run it
 
@@ -29,6 +29,12 @@ Then open the address it prints, usually http://localhost:5173.
 - Infinite canvas with pan, zoom, dot grid and mini-map
 - Rectangles, thoughts, and images (upload, paste or drop)
 - Curved links that find new anchor points when a node moves
+- Categories: drag them from the legend onto items, or right-click an item
+- Automatic and chosen background colors
+- Link types with color, thickness, line style and arrowheads, and text labels
+- Links that end on other links, for commenting on a connection
+- Question marks with notes and a list, and stars
+- Search by text or category, ignoring case and accents
 - Multi-select, move, delete, undo and redo
 - Automatic saving, and a list of maps opened in this browser
 - A 600-node test map, under **Maps**
@@ -36,7 +42,7 @@ Then open the address it prints, usually http://localhost:5173.
 ## Phases
 
 1. **Single-user map** (done)
-2. Legend: categories, link types, labels, link-to-link, question marks, stars, search
+2. **Legend** (done): categories, link types, labels, link-to-link, question marks, stars, search
 3. Views and queries
 4. Analysis and Ideation panels
 5. Collaboration
@@ -56,6 +62,7 @@ Decisions worth knowing before changing things:
 - **Each map is a [Yjs](https://yjs.dev) document**, so live sync can be added in
   phase 5 without rebuilding it. Undo covers only the local user's actions.
 - **Node size is calculated, not stored**, so users can never disagree about it.
+- **Colors are stored by name**, so shades can be tuned in `src/model/palette.ts`.
 - **Personal state stays out of the document**: view, tool and selection live in
   `src/ui/store.ts`.
 - **Image files are stored separately**, to keep the document small enough to sync.

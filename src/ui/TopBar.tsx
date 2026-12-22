@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MapDoc } from '../model/mapDoc'
+import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { recentMaps, type SaveState } from '../model/storage'
+import { Search } from './Search'
+import { setUi, useUi } from './store'
 
-interface Props { map: MapDoc; mapId: string; name: string; saveState: SaveState; onOpen: (id: string) => void; onNew: () => void; onTestMap: () => void }
+const SHORTCUTS: [string, string][] = [
+  ['Edit text', 'Double-click'], ['Categories and more', 'Right-click'], ['Select several', 'Shift + click'],
+  ['Move around', 'Space + drag'], ['Show whole map', '1'], ['Search', 'Ctrl F'], ['Delete', 'Del'], ['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'],
+  ['Rectangle', 'R'], ['Thought', 'T'], ['Link', 'L'], ['Question', 'Q'], ['Star', 'S'],
+]
+const isMac = /Mac/.test(navigator.platform)
 
-export function TopBar({ map, mapId, name, saveState, onOpen, onNew, onTestMap }: Props) {
+interface Props { map: MapDoc; mapId: string; snap: Snapshot; saveState: SaveState; onOpen: (id: string) => void; onNew: () => void; onTestMap: () => void }
+
+export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }: Props) {
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -23,13 +32,15 @@ export function TopBar({ map, mapId, name, saveState, onOpen, onNew, onTestMap }
     <header className="topbar">
       <svg className="logo" viewBox="0 0 28 28" aria-hidden><path d="M6 7 22 8 14 21Z" /><circle cx="6" cy="7" r="3.6" /><circle cx="22" cy="8" r="3.6" /><circle cx="14" cy="21" r="3.6" /></svg>
       <div className="title">
-        <input aria-label="Map name" value={name} placeholder="Untitled map" maxLength={80} spellCheck={false}
+        <input aria-label="Map name" value={snap.name} placeholder="Untitled map" maxLength={80} spellCheck={false}
           onChange={(e) => map.setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} />
         <span className={saveState === 'saved' ? '' : 'warn'}>
           {saveState === 'saved' ? 'Saved in this browser' : 'Not saved: this browser is blocking storage'}
         </span>
       </div>
+      <Search snap={snap} />
+      <Shortcuts />
       <div className="menu" ref={menu}>
         <button aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Maps</button>
         {open && (
@@ -43,6 +54,20 @@ export function TopBar({ map, mapId, name, saveState, onOpen, onNew, onTestMap }
       </div>
       <UndoButtons map={map} />
     </header>
+  )
+}
+
+function Shortcuts() {
+  const open = useUi((s) => s.popup?.kind === 'shortcuts')
+  return (
+    <div className="menu" data-popup>
+      <button aria-expanded={open} onClick={() => setUi({ popup: open ? null : { kind: 'shortcuts' } })}>Shortcuts</button>
+      {open && (
+        <dl className="menu-list shortcuts">
+          {SHORTCUTS.map(([what, keys]) => <div key={what}><dt>{what}</dt><dd>{isMac ? keys.replace('Ctrl', '⌘') : keys}</dd></div>)}
+        </dl>
+      )}
+    </div>
   )
 }
 

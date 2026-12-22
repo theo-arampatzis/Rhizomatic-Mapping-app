@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { layoutNode } from '../geometry/text'
+import { boxOf } from '../geometry/routing'
+import { nodeFill } from '../geometry/text'
 import { boundsOf, fitView, toWorld, type View } from '../geometry/view'
 import type { Snapshot } from '../model/mapDoc'
 import type { Box } from '../model/types'
@@ -17,7 +18,7 @@ export function MiniMap({ snap }: { snap: Snapshot }) {
   const scale = useRef<View>({ tx: 0, ty: 0, zoom: 1 })
   const dragging = useRef(false)
   const epoch = useUi((s) => s.fontEpoch)
-  const boxes = useMemo(() => [...snap.nodes.values()].map((n) => layoutNode(n).box), [snap.nodes, epoch])
+  const boxes = useMemo(() => [...snap.nodes.values()].map((n) => ({ ...boxOf(snap, n), color: nodeFill(n, snap.categories) ?? '#c3c3ca' })), [snap.nodes, snap.categories, epoch])
 
   useEffect(() => {
     const el = canvas.current!
@@ -38,8 +39,10 @@ export function MiniMap({ snap }: { snap: Snapshot }) {
       const { tx, ty, zoom } = scale.current
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, W, H)
-      ctx.fillStyle = '#c3c3ca'
-      for (const b of boxes) ctx.fillRect(b.x * zoom + tx, b.y * zoom + ty, Math.max(2, b.w * zoom), Math.max(1.5, b.h * zoom))
+      for (const b of boxes) {
+        ctx.fillStyle = b.color
+        ctx.fillRect(b.x * zoom + tx, b.y * zoom + ty, Math.max(2, b.w * zoom), Math.max(1.5, b.h * zoom))
+      }
       const [x, y, w, h] = [port.x * zoom + tx, port.y * zoom + ty, port.w * zoom, port.h * zoom]
       ctx.fillStyle = 'rgba(24,24,27,.05)'
       ctx.fillRect(x, y, w, h)

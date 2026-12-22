@@ -1,15 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { testMap } from '../dev/testMap'
+import { resetRouting } from '../geometry/routing'
 import { resetTextLayout } from '../geometry/text'
 import { MapDoc, newId } from '../model/mapDoc'
 import { openMap, recentMaps, rememberMap, type SaveState } from '../model/storage'
 import { Board } from './Board'
-import { Sidebar } from './Sidebar'
-import { select, setUi, useUi } from './store'
+import { useDismissPopup } from './popups'
+import { GhostView, Sidebar } from './Sidebar'
+import { NO_GESTURE, select, setUi, useUi } from './store'
 import { TopBar } from './TopBar'
 import { useShortcuts } from './useShortcuts'
 
-const TEST_ID = 'test-600'
+const TEST_ID = 'test-600-legend'
 const idFromAddress = () => location.hash.match(/^#m-([a-z0-9-]+)$/)?.[1]
 
 export function App() {
@@ -29,11 +31,10 @@ export function App() {
     void openMap(mapId).then((o) => {
       if (!live) return
       if (mapId === TEST_ID && !o.map.getSnapshot().nodes.size) {
-        const { nodes, links } = testMap()
-        o.map.load('600-node test map', nodes, links)
+        o.map.load('600-node test map', testMap())
       }
       select([])
-      setUi({ editing: null, tool: 'select', drag: null, linkDraft: null, marquee: null })
+      setUi({ editing: null, tool: 'select', popup: null, ...NO_GESTURE })
       setOpened({ id: mapId, ...o })
     })
     return () => { live = false }
@@ -41,7 +42,7 @@ export function App() {
 
   // Text sizes depend on the font, so measure again whenever part of it arrives.
   useEffect(() => {
-    const remeasure = () => { resetTextLayout(); setUi({ fontEpoch: useUi.getState().fontEpoch + 1 }) }
+    const remeasure = () => { resetTextLayout(); resetRouting(); setUi({ fontEpoch: useUi.getState().fontEpoch + 1 }) }
     document.fonts.addEventListener('loadingdone', remeasure)
     void Promise.all(["17px 'Inter Variable'", "italic 17px 'Inter Variable'"].map((f) => document.fonts.load(f))).then(remeasure)
     return () => document.fonts.removeEventListener('loadingdone', remeasure)
@@ -62,13 +63,15 @@ function Editor({ map, mapId, saveState, ...nav }: {
   const snap = useSyncExternalStore(map.subscribe, map.getSnapshot)
   const notice = useUi((s) => s.notice)
   useShortcuts(map)
+  useDismissPopup()
   const worthListing = snap.nodes.size > 0 || !!snap.name
   useEffect(() => { if (worthListing) rememberMap(mapId, snap.name) }, [mapId, snap.name, worthListing])
   return (
     <div className="app">
-      <TopBar map={map} mapId={mapId} name={snap.name} saveState={saveState} {...nav} />
-      <Sidebar map={map} />
+      <TopBar map={map} mapId={mapId} snap={snap} saveState={saveState} {...nav} />
+      <Sidebar map={map} snap={snap} />
       <Board map={map} snap={snap} />
+      <GhostView />
       <div className="notice" role="status">{notice && <span>{notice}</span>}</div>
     </div>
   )

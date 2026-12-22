@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contains, curveTouches, pinForDrop } from '../geometry/links'
-import { layoutNode } from '../geometry/text'
+import { attachAt, boxOf, nodeAt, routeAll, stickerAt, stickerPoint } from '../geometry/routing'
 import { boundsOf, fitView, toWorld, zoomAt } from '../geometry/view'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Side } from '../model/types'
 import { addImages } from './images'
 import { MiniMap } from './MiniMap'
 import { Overlay } from './Overlay'
-import { placeNode, select, setUi, ui, useUi } from './store'
-import { currentCurves, sorted, World } from './World'
+import { placeSticker } from './stickers'
+import { NO_GESTURE, placeNode, select, setUi, ui, useUi } from './store'
+import { World } from './World'
 
 type Gesture =
   | { kind: 'pan'; last: Point }
@@ -16,17 +17,15 @@ type Gesture =
   | { kind: 'move'; start: Point }
   | { kind: 'marquee'; start: Point; base: ReadonlySet<string> }
   | { kind: 'link' }
+  | { kind: 'sticker'; id: string }
 
 const DRAG_THRESHOLD = 4
 const PIN_TOLERANCE = 12
-
-function nodeAt(snap: Snapshot, p: Point, margin = 0) {
-  return sorted(snap.nodes).reverse().find((n) => contains(layoutNode(n).box, p, margin))
-}
+const STICKER_RADIUS = 14
 
 export function fitMap(snap: Snapshot) {
   const { size } = ui()
-  const bounds = boundsOf([...snap.nodes.values()].map((n) => layoutNode(n).box))
+  const bounds = boundsOf([...snap.nodes.values()].map((n) => boxOf(snap, n)))
   setUi({ view: bounds ? fitView(bounds, size.w, size.h) : { tx: size.w / 2, ty: size.h / 2, zoom: 1 } })
 }
 
@@ -75,6 +74,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     const el = board.current!
     let mode: 'zoom' | 'pan' = 'pan', last = 0
     const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest('[data-scroll], textarea')) return
       e.preventDefault()
       const now = performance.now()
       // Decide once per scroll gesture, so it cannot switch halfway through.
@@ -134,13 +134,14 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       return
     }
     if (s.tool === 'rectangle' || s.tool === 'thought') return placeNode(map, s.tool, w)
+    if (s.tool === 'question' || s.tool === 'star') return placeSticker(map, s.tool, w)
 
     const connect = target.closest('[data-connect]')?.getAttribute('data-connect') as Side | undefined
     const end = target.closest('[data-end]')?.getAttribute('data-end') as 'from' | 'to' | undefined
     const only = [...s.selection][0]
     if (connect && only) {
       gesture.current = { kind: 'link' }
-      setUi({ linkDraft: { fixedId: only, to: w } })
+      setUi({ linkDraft: { fixed: { kind: 'node', id: only }, to: w } })
       return
     }
     if (end && only) {
@@ -148,7 +149,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       if (!link) return
       const other = end === 'from' ? 'to' : 'from'
       gesture.current = { kind: 'link' }
-      setUi({ linkDraft: { fixedId: link[other].id, fixedPin: link[`${other}Pin`], to: w, relink: { linkId: only, end } } })
+      setUi({ linkDraft: { fixed: link[other], fixedPin: link[`${other}Pin`], to: w, relink: { linkId: only, end } } })
       return
     }
 
@@ -157,11 +158,12 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       const from = nodeAt(snap, w, slack)
       if (!from) return
       gesture.current = { kind: 'link' }
-      setUi({ linkDraft: { fixedId: from.id, fixedPin: pinForDrop(layoutNode(from).box, w, PIN_TOLERANCE / s.view.zoom), to: w } })
+      setUi({ linkDraft: { fixed: { kind: 'node', id: from.id }, fixedPin: pinForDrop(boxOf(snap, from), w, PIN_TOLERANCE / s.view.zoom), to: w } })
       return
     }
 
-    const id = nodeAt(snap, w)?.id ?? target.closest('[data-link]')?.getAttribute('data-link')
+    const sticker = stickerAt(snap, w, STICKER_RADIUS)
+    const id = sticker?.id ?? nodeAt(snap, w)?.id ?? target.closest('[data-link]')?.getAttribute('data-link')
     if (id) {
       const wasSelected = s.selection.has(id)
       gesture.current = { kind: 'press', start: p, id, wasSelected, additive: e.shiftKey }
@@ -171,6 +173,18 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       gesture.current = { kind: 'marquee', start: w, base }
       select(base)
     }
+  }
+
+  /** What the link being drawn would attach to at `p`, if anything. */
+  const linkTarget = (p: Point) => {
+    const { linkDraft: draft, view } = ui()
+    if (!draft) return null
+    const { relink, fixed } = draft
+    const at = attachAt(snap, p, view.zoom, {
+      // A link starts at a node; only its other end may sit on another link.
+      links: (id) => relink?.end !== 'from' && id !== fixed.id && !(relink && map.dependsOn(id, relink.linkId)),
+    })
+    return at && at.on.id !== fixed.id ? at : null
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -185,6 +199,11 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       g.last = p
     } else if (g.kind === 'press') {
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return
+      if (snap.stickers.has(g.id)) {
+        gesture.current = { kind: 'sticker', id: g.id }
+        setUi({ movingSticker: { id: g.id, to: w } })
+        return
+      }
       const ids = new Set([...selection].filter((id) => snap.nodes.has(id)))
       if (!snap.nodes.has(g.id) || !ids.size) return
       gesture.current = { kind: 'move', start: g.start }
@@ -196,14 +215,19 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       const area = { x: Math.min(g.start.x, w.x), y: Math.min(g.start.y, w.y), w: Math.abs(w.x - g.start.x), h: Math.abs(w.y - g.start.y), r: 0 }
       const hits = new Set(g.base)
       for (const n of snap.nodes.values()) {
-        const b = layoutNode(n).box
+        const b = boxOf(snap, n)
         if (b.x < area.x + area.w && b.x + b.w > area.x && b.y < area.y + area.h && b.y + b.h > area.y) hits.add(n.id)
       }
-      for (const [id, c] of currentCurves(snap)) if (curveTouches(c, area)) hits.add(id)
+      for (const [id, c] of routeAll(snap)) if (curveTouches(c, area)) hits.add(id)
+      for (const st of snap.stickers.values()) {
+        const q = stickerPoint(snap, routeAll(snap), st)
+        if (q && contains(area, q)) hits.add(st.id)
+      }
       setUi({ marquee: area, selection: hits })
     } else if (g.kind === 'link' && linkDraft) {
-      const over = nodeAt(snap, w, 6 / view.zoom)
-      setUi({ linkDraft: { ...linkDraft, to: w, overId: over && over.id !== linkDraft.fixedId ? over.id : undefined } })
+      setUi({ linkDraft: { ...linkDraft, to: w }, dropTarget: linkTarget(w)?.on.id ?? null })
+    } else if (g.kind === 'sticker') {
+      setUi({ movingSticker: { id: g.id, to: w }, dropTarget: attachAt(snap, w, view.zoom)?.on.id ?? null })
     }
   }
 
@@ -215,22 +239,28 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     const { drag, linkDraft, selection, view } = ui()
     if (g.kind === 'press') {
       if (g.additive && g.wasSelected) select([...selection].filter((id) => id !== g.id))
-      else if (!g.additive) select([g.id])
+      else if (!g.additive) {
+        select([g.id])
+        if (snap.links.has(g.id)) setUi({ popup: { kind: 'link', id: g.id } })
+        else if (snap.stickers.get(g.id)?.kind === 'question') setUi({ popup: { kind: 'note', id: g.id } })
+      }
     } else if (g.kind === 'move' && drag) {
       map.moveNodes(drag.ids, Math.round(drag.dx), Math.round(drag.dy))
       setUi({ drag: null })
     } else if (g.kind === 'marquee') {
       setUi({ marquee: null })
     } else if (g.kind === 'link' && linkDraft) {
-      const target = linkDraft.overId ? snap.nodes.get(linkDraft.overId) : undefined
-      if (target) {
-        const pin = pinForDrop(layoutNode(target).box, toWorld(view, local(e)), PIN_TOLERANCE / view.zoom)
-        const end = { kind: 'node' as const, id: target.id }
-        if (linkDraft.relink) map.reattach(linkDraft.relink.linkId, linkDraft.relink.end, end, pin)
-        else map.addLink({ kind: 'node', id: linkDraft.fixedId }, end, linkDraft.fixedPin, pin)
-        setUi({ tool: 'select' })
-      }
-      setUi({ linkDraft: null })
+      const at = linkTarget(toWorld(view, local(e)))
+      const { relink, fixed, fixedPin } = linkDraft
+      setUi({ linkDraft: null, dropTarget: null })
+      if (!at) return
+      const id = relink?.linkId ?? map.addLink(fixed, at.on, fixedPin, at.pin)
+      if (relink) map.reattach(relink.linkId, relink.end, at.on, at.pin)
+      if (id) setUi({ tool: 'select', selection: new Set([id]), popup: relink ? null : { kind: 'link', id } })
+    } else if (g.kind === 'sticker') {
+      const at = attachAt(snap, toWorld(view, local(e)), view.zoom, { snapToBorder: true })
+      if (at) map.moveSticker(g.id, at.on, at.pin)
+      setUi({ movingSticker: null, dropTarget: null })
     }
   }
 
@@ -238,7 +268,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const onPointerCancel = () => {
     gesture.current = null
     setPanning(false)
-    setUi({ drag: null, linkDraft: null, marquee: null })
+    setUi(NO_GESTURE)
   }
 
   const cursor = panning ? 'grabbing' : tool === 'hand' || spaceHeld ? 'grab' : tool === 'select' && !dropping ? 'default' : 'crosshair'
@@ -248,8 +278,23 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       onDoubleClick={(e) => {
         if ((e.target as Element).closest('[data-ui]') || ui().tool !== 'select') return
-        const n = nodeAt(snap, toWorld(ui().view, local(e)))
+        const p = toWorld(ui().view, local(e))
+        if (stickerAt(snap, p, STICKER_RADIUS)) return
+        const n = nodeAt(snap, p)
+        const linkId = !n && [...ui().selection][0]
+        if (linkId && snap.links.has(linkId)) setUi({ popup: { kind: 'link', id: linkId, editLabel: true } })
         if (n && n.type !== 'image') setUi({ editing: { id: n.id, isNew: false }, selection: new Set([n.id]) })
+      }}
+      onContextMenu={(e) => {
+        if ((e.target as Element).closest('input, textarea')) return
+        e.preventDefault()
+        if ((e.target as Element).closest('[data-ui]')) return
+        onPointerCancel()
+        const p = local(e)
+        const n = nodeAt(snap, toWorld(ui().view, p))
+        if (!n) return
+        if (!ui().selection.has(n.id)) select([n.id])
+        setUi({ popup: { kind: 'menu', at: p } })
       }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {

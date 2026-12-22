@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Box } from '../model/types'
-import { autoPins, curvePoint, nearestPin, pinForDrop, pinPoint, routeLink } from './links'
+import { autoPins, curvePoint, nearestOnCurve, nearestPin, pinForDrop, pinPoint, routeLink, shapeLink, slice } from './links'
 import { wrap } from './text'
 import { fitView, toWorld, zoomAt } from './view'
 
@@ -50,6 +50,23 @@ describe('link routing', () => {
       const cx = Math.min(170, Math.max(30, q.x))
       expect(Math.hypot(q.x - cx, q.y - 30)).toBeCloseTo(30, 5)
     }
+  })
+})
+
+describe('link drawing', () => {
+  const curve = routeLink(box(0, 0), box(500, 200))
+  it('slices and measures along a curve', () => {
+    const part = slice(curve, 0.2, 0.7)
+    expect(part.a.x).toBeCloseTo(curvePoint(curve, 0.2).x)
+    expect(part.b.y).toBeCloseTo(curvePoint(curve, 0.7).y)
+    expect(nearestOnCurve(curve, curvePoint(curve, 0.3)).t).toBeCloseTo(0.3, 1)
+  })
+  it('breaks the line behind a label and adds only the requested arrowheads', () => {
+    const none = { start: false, end: false }
+    expect(shapeLink(curve, none, 2, null).lines.match(/M/g)).toHaveLength(1)
+    expect(shapeLink(curve, none, 2, { w: 60, h: 20 }).lines.match(/M/g)).toHaveLength(2)
+    expect(shapeLink(curve, none, 2, null).heads).toBe('')
+    expect(shapeLink(curve, { start: true, end: true }, 2, null).heads.match(/M/g)).toHaveLength(2)
   })
 })
 

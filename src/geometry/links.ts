@@ -116,3 +116,75 @@ export function curveTouches(c: Curve, area: Box) {
   for (let i = 0; i <= 24; i++) if (contains(area, curvePoint(c, i / 24))) return true
   return false
 }
+
+const sub = (p: Point, q: Point) => ({ x: p.x - q.x, y: p.y - q.y })
+const mix = (p: Point, q: Point, t: number) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
+
+/** The part of a curve between two positions along it. */
+export function slice(c: Curve, t0: number, t1: number): Curve {
+  const cut = ({ a, c1, c2, b }: Curve, t: number): [Curve, Curve] => {
+    const p = mix(a, c1, t), q = mix(c1, c2, t), r = mix(c2, b, t)
+    const pq = mix(p, q, t), qr = mix(q, r, t), m = mix(pq, qr, t)
+    return [{ a, c1: p, c2: pq, b: m }, { a: m, c1: qr, c2: r, b }]
+  }
+  const head = t1 >= 1 ? c : cut(c, t1)[0]
+  return t0 <= 0 ? head : cut(head, t0 / t1)[1]
+}
+
+/** The closest position on a curve to a point, and how far away it is. */
+export function nearestOnCurve(c: Curve, p: Point): { t: number; distance: number } {
+  let best = { t: 0, distance: Infinity }
+  const steps = 32
+  let prev = c.a
+  for (let i = 1; i <= steps; i++) {
+    const next = curvePoint(c, i / steps)
+    const d = sub(next, prev), rel = sub(p, prev)
+    const k = clamp((rel.x * d.x + rel.y * d.y) / (d.x * d.x + d.y * d.y || 1), 0, 1)
+    const q = mix(prev, next, k)
+    const distance = Math.hypot(q.x - p.x, q.y - p.y)
+    if (distance < best.distance) best = { t: (i - 1 + k) / steps, distance }
+    prev = next
+  }
+  return best
+}
+
+/** Walk in from one end until the straight distance from it reaches `length`. */
+function insetT(c: Curve, length: number, fromEnd: boolean) {
+  const tip = fromEnd ? c.b : c.a
+  for (let i = 1; i <= 100; i++) {
+    const t = fromEnd ? 1 - i / 200 : i / 200
+    const p = curvePoint(c, t)
+    if (Math.hypot(p.x - tip.x, p.y - tip.y) >= length) return t
+  }
+  return 0.5
+}
+
+/** Everything needed to draw one link: line parts, arrowheads, and its label's place. */
+export interface LinkShape { path: string; lines: string; heads: string; middle: Point }
+
+export function shapeLink(c: Curve, arrows: { start: boolean; end: boolean }, width: number, labelBox: { w: number; h: number } | null): LinkShape {
+  const size = 7 + width * 1.6
+  const heads: string[] = []
+  const head = (tip: Point, back: Point) => {
+    const d = Math.hypot(tip.x - back.x, tip.y - back.y) || 1
+    const ux = (tip.x - back.x) / d, uy = (tip.y - back.y) / d
+    // Drawn with a rounded outline, so pull the tip in by that outline's width.
+    const x = tip.x - ux * 1.2, y = tip.y - uy * 1.2, half = size * 0.38
+    heads.push(`M${x} ${y}L${x - ux * size - uy * half} ${y - uy * size + ux * half}L${x - ux * size + uy * half} ${y - uy * size - ux * half}Z`)
+  }
+  let t0 = 0, t1 = 1
+  if (arrows.start) { t0 = insetT(c, size, false); head(c.a, curvePoint(c, t0)) }
+  if (arrows.end) { t1 = insetT(c, size, true); head(c.b, curvePoint(c, t1)) }
+
+  const middle = curvePoint(c, 0.5)
+  let lines: string
+  if (labelBox) {
+    // The line breaks where it would pass behind the label.
+    const area = { x: middle.x - labelBox.w / 2, y: middle.y - labelBox.h / 2, w: labelBox.w, h: labelBox.h, r: 0 }
+    let from = 0.5, to = 0.5
+    while (from > t0 && contains(area, curvePoint(c, from))) from -= 0.005
+    while (to < t1 && contains(area, curvePoint(c, to))) to += 0.005
+    lines = (from > t0 ? curvePath(slice(c, t0, from)) : '') + (to < t1 ? curvePath(slice(c, to, t1)) : '')
+  } else lines = curvePath(slice(c, t0, t1))
+  return { path: curvePath(c), lines, heads: heads.join(''), middle }
+}

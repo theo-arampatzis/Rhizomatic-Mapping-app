@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import type { MapDoc } from '../model/mapDoc'
 import { fitMap, zoomBy } from './Board'
-import { select, setUi, ui, type Tool } from './store'
+import { NO_GESTURE, select, setUi, ui, type Tool } from './store'
 
-const TOOLS: Record<string, Tool> = { v: 'select', h: 'hand', r: 'rectangle', t: 'thought', l: 'link' }
+const TOOLS: Record<string, Tool> = { v: 'select', h: 'hand', r: 'rectangle', t: 'thought', l: 'link', q: 'question', s: 'star' }
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 export function useShortcuts(map: MapDoc) {
@@ -12,7 +12,7 @@ export function useShortcuts(map: MapDoc) {
       const target = e.target as HTMLElement
       if (target.closest?.('input, textarea')) return
       const s = ui()
-      const busy = !!(s.drag || s.linkDraft || s.marquee)
+      const busy = !!(s.drag || s.linkDraft || s.marquee || s.movingSticker || s.ghost)
       const key = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z' || key === 'y') {
@@ -30,6 +30,7 @@ export function useShortcuts(map: MapDoc) {
         return
       }
       if (e.altKey) return
+      if (s.popup && target.closest?.('[data-popup]') && key !== 'escape') return
       if (key === ' ') {
         if (target.closest?.('button')) return
         e.preventDefault()
@@ -38,9 +39,10 @@ export function useShortcuts(map: MapDoc) {
         if (busy || !s.selection.size) return
         e.preventDefault()
         map.remove(s.selection)
-        select([])
+        setUi({ selection: new Set(), popup: null })
       } else if (key === 'escape') {
-        setUi({ tool: 'select', selection: new Set(), linkDraft: null, drag: null, marquee: null })
+        if (s.popup) setUi({ popup: null })
+        else setUi({ tool: 'select', selection: new Set(), ...NO_GESTURE })
       } else if (key === 'enter' && s.selection.size === 1 && !target.closest?.('button')) {
         const node = map.getSnapshot().nodes.get([...s.selection][0])
         if (node && node.type !== 'image') { e.preventDefault(); setUi({ editing: { id: node.id, isNew: false } }) }
