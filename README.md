@@ -1,7 +1,7 @@
 # Rhizomatic Mapping app
 
 A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
-thinking developed by Ravid Rovner. Content is placed on an open board and joined
+thinking developed by Dr. Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
 ![An example map about shared living, with the legend on the left and the Analysis and Ideation panels on the right](docs/map.png)
