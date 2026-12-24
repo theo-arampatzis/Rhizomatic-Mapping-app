@@ -4,6 +4,13 @@ A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
 thinking developed by Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
+![An example map about shared living, with the legend on the left and the Analysis and Ideation panels on the right](docs/map.png)
+
+Clicking a category, link type, item or marker highlights what belongs to it and
+fades the rest. Here, the marker of one example shows the two items it describes:
+
+![The same map with two items highlighted and a small card for the example "Small table"](docs/highlight.png)
+
 **Status: phase 4 of 6, with the product owner's first round of feedback.** Maps are saved in your own browser.
 
 ## Run it
