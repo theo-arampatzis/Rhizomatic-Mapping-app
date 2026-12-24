@@ -15,8 +15,8 @@ function example() {
   const map = new MapDoc()
   const [a, b, c] = ['Table', 'Students', 'Love'].map((text, i) => map.addNode({ type: 'rectangle', x: i * 300, y: 0, text }))
   const link = map.addLink(n(a), n(b))!
-  const analysis = map.addPanel('analysis', { name: 'Tables', color: 'blue' })
-  const ideation = map.addPanel('ideation', { name: 'Questions', color: 'purple' })
+  const analysis = map.addPanel('analysis', { name: 'Tables', color: 'coral' })
+  const ideation = map.addPanel('ideation', { name: 'Questions', color: 'plum' })
   return { map, a, b, c, link, analysis, ideation, snap: () => map.getSnapshot() }
 }
 

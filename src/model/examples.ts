@@ -7,7 +7,9 @@ export const filesOf = (snap: Snapshot, exampleId: string) =>
 
 /** An example's own name, or else its first file's, without the extension. */
 export function exampleName(snap: Snapshot, e: Example): string {
-  return e.name.trim() || filesOf(snap, e.id)[0]?.name.replace(/\.[a-z0-9]{2,5}$/i, '') || `Example ${e.symbol}`
+  const first = filesOf(snap, e.id)[0]
+  const fromFile = first?.url ? first.name : first?.name.replace(/\.[a-z0-9]{2,5}$/i, '')
+  return e.name.trim() || fromFile || `Example ${e.symbol}`
 }
 
 export type FileKind = 'image' | 'audio' | 'video' | 'pdf' | 'link'
@@ -29,6 +31,13 @@ export function webAddress(text: string): string | null {
   } catch {
     return null
   }
+}
+
+/** Google Images copies the address of its own page; the picture's address is inside it. */
+export function pictureAddress(url: string): string {
+  const { hostname, pathname, searchParams } = new URL(url)
+  const inner = /(^|\.)google\.[a-z.]+$/.test(hostname) && pathname === '/imgres' && searchParams.get('imgurl')
+  return (inner && webAddress(inner)) || url
 }
 
 /** What an item is called in a panel's list. */

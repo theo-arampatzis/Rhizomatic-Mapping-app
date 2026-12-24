@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
+import { EARLIER_PANEL_COLORS } from './palette'
 import type {
-  Category, Endpoint, Example, ExampleFile, LinkData, LinkType, Marker, NodeData, NodeType, Panel, PanelKind, Pin, Placement, Proposition, Sticker,
+  Category, Crop, Endpoint, Example, ExampleFile, LinkData, LinkType, Marker, NodeData, NodeType, Panel, PanelKind, Pin, Placement, Proposition, Sticker,
 } from './types'
 
 export const SCHEMA_VERSION = 1
@@ -32,6 +33,12 @@ const SYMBOLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz123456789'
  * adding different categories at the same moment both succeed.
  */
 const CATEGORY_KEY = 'category:'
+
+/** Copied items, as they were when copied. */
+export interface Clip { nodes: NodeData[]; links: LinkData[] }
+
+export const panelsInOrder = (snap: Snapshot) =>
+  [...snap.panels.values()].sort((a, b) => (a.order ?? a.z) - (b.order ?? b.z) || (a.id < b.id ? -1 : 1))
 
 /** Transactions with this origin are the local user's, and only those can be undone. */
 const LOCAL = 'local-user'
@@ -144,6 +151,61 @@ export class MapDoc {
     this.act(() => node.set('text', text), merge)
   }
 
+  /** Set a node's size, and its centre with it. `merge` joins the steps of one drag into one undo step. */
+  resizeNode(id: string, to: { x: number; y: number; w?: number; h?: number }, merge: boolean) { this.patch('nodes', id, { w: undefined, h: undefined, ...to }, merge) }
+
+  cropImage(id: string, to: { x: number; y: number; w: number; h: number; crop?: Crop }) { this.patch('nodes', id, { crop: undefined, ...to }) }
+
+  setFontSizes(sizes: ReadonlyMap<string, number>) {
+    this.act(() => { for (const [id, size] of sizes) this.data.nodes.get(id)?.set('fontSize', size) })
+  }
+
+  /** What copying these items takes along: also the links between copied nodes. */
+  copyItems(ids: ReadonlySet<string>): Clip {
+    const nodes = [...this.snap.nodes.values()].filter((n) => ids.has(n.id))
+    const inside = new Set(nodes.map((n) => n.id))
+    const links = [...this.snap.links.values()].filter((l) => ids.has(l.id) || (inside.has(l.from.id) && inside.has(l.to.id)))
+    return { nodes, links }
+  }
+
+  /**
+   * Add copies, moved by (dx, dy). Copied links join the copied nodes, or the
+   * original ones where a node was not copied. Returns the new items' ids.
+   */
+  pasteItems(clip: Clip, dx: number, dy: number): string[] {
+    const s = this.snap
+    const ids = new Map([...clip.nodes, ...clip.links].map((item) => [item.id, newId()]))
+    let z = this.nextZ()
+    const nodes = clip.nodes.map((n) => {
+      const categories = n.categories.filter((c) => s.categories.has(c))
+      const fill = n.fill === 'white' || (n.fill && s.categories.has(n.fill)) ? n.fill : undefined
+      return { ...n, id: ids.get(n.id)!, x: n.x + dx, y: n.y + dy, categories, fill, z: z++ }
+    })
+    const copied = new Set(clip.links.map((l) => l.id))
+    const end = (e: Endpoint): Endpoint | null => {
+      const id = ids.get(e.id) ?? ((e.kind === 'node' ? s.nodes : s.links).has(e.id) ? e.id : null)
+      if (!id) return null
+      // A copy beside its original on the same link moves along a little, to stay visible.
+      return e.kind === 'link' ? { kind: 'link', id, t: copied.has(e.id) ? e.t : e.t > 0.5 ? e.t - 0.12 : e.t + 0.12 } : { kind: 'node', id }
+    }
+    const links = clip.links.flatMap((l) => {
+      const from = end(l.from), to = end(l.to)
+      if (!from || !to) return []
+      // Between the same two nodes, exact anchors would hide the copy behind the original.
+      const parallel = from.id === l.from.id && to.id === l.to.id
+      return [{
+        ...l, id: ids.get(l.id)!, from, to, z: z++, typeId: l.typeId && s.linkTypes.has(l.typeId) ? l.typeId : undefined,
+        fromPin: parallel ? undefined : l.fromPin, toPin: parallel ? undefined : l.toPin,
+      }]
+    })
+    if (!nodes.length && !links.length) return []
+    this.act(() => {
+      for (const { id, ...rest } of nodes) this.data.nodes.set(id, toYMap(rest))
+      for (const { id, ...rest } of links) this.data.links.set(id, toYMap(rest))
+    })
+    return [...nodes, ...links].map((i) => i.id)
+  }
+
   /** Move nodes, and let every attached link find its closest anchors again. */
   moveNodes(ids: Iterable<string>, dx: number, dy: number) {
     const moved = new Set([...ids].filter((id) => this.data.nodes.has(id)))
@@ -226,12 +288,16 @@ export class MapDoc {
   moveSticker(id: string, on: Endpoint, pin?: Pin) { this.patch('stickers', id, { on, pin }) }
   setQuestion(id: string, text: string, merge: boolean) { this.patch('stickers', id, { text }, merge) }
   setChecked(id: string, checked: boolean) { this.patch('stickers', id, { checked: checked || undefined }) }
-  setKeepOpen(id: string, keepOpen: boolean) { this.patch('stickers', id, { keepOpen: keepOpen || undefined }) }
 
   // Panels
 
   addPanel(kind: PanelKind, init: { name: string; color: Panel['color'] }): string { return this.add('panels', { kind, ...init }) }
   updatePanel(id: string, change: Partial<Pick<Panel, 'name' | 'color'>>) { this.patch('panels', id, change) }
+
+  /** Move a panel before another one, or to the end. Everyone sees the same order. */
+  movePanel(id: string, beforeId: string | null) {
+    this.reorder('panels', panelsInOrder(this.snap).map((p) => ({ id: p.id, order: p.order ?? p.z })), id, beforeId)
+  }
 
   /** A new example gets the next free letter. */
   addExample(panelId: string): string {
@@ -295,7 +361,7 @@ export class MapDoc {
   markersIn = (panelId: string) => [...this.snap.markers.values()].filter((m) => m.panelId === panelId).sort((a, b) => a.order - b.order || a.z - b.z)
   placementsOf = (ownerId: string) => [...this.snap.placements.values()].filter((p) => p.ownerId === ownerId).sort((a, b) => a.order - b.order || a.z - b.z)
 
-  private reorder(collection: 'markers' | 'placements', items: { id: string; order: number }[], id: string, beforeId: string | null) {
+  private reorder(collection: 'markers' | 'placements' | 'panels', items: { id: string; order: number }[], id: string, beforeId: string | null) {
     if (id === beforeId) return
     const rest = items.filter((i) => i.id !== id)
     const at = beforeId ? rest.findIndex((i) => i.id === beforeId) : rest.length
@@ -428,5 +494,6 @@ function refresh<T>(into: Map<string, T>, from: Y.Map<Y.Map<unknown>>, id: strin
   if (from.doc?.getMap('nodes') === from) {
     out.categories = categories.sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(([c]) => c)
   }
+  if (from.doc?.getMap('panels') === from) out.color = EARLIER_PANEL_COLORS[out.color as string] ?? out.color
   into.set(id, out as T)
 }

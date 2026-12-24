@@ -7,7 +7,7 @@ import { setUi, useUi } from './store'
 
 const SHORTCUTS: [string, string][] = [
   ['Edit text', 'Double-click'], ['Categories and more', 'Right-click'], ['Select several', 'Shift + click'],
-  ['Move around', 'Space + drag'], ['Show whole map', '1'], ['Search', 'Ctrl F'], ['Delete', 'Del'], ['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'],
+  ['Move around', 'Space + drag'], ['Show whole map', '1'], ['Search', 'Ctrl F'], ['Delete', 'Del'], ['Duplicate', 'Ctrl D'], ['Copy', 'Ctrl C'], ['Paste', 'Ctrl V'], ['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'],
   ['Rectangle', 'R'], ['Thought', 'T'], ['Link', 'L'], ['Question', 'Q'], ['Star', 'S'],
 ]
 const isMac = /Mac/.test(navigator.platform)
@@ -42,6 +42,7 @@ export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }
       </div>
       <Search snap={snap} />
       <QueryButtons />
+      <PanelsButton />
       <Shortcuts />
       <div className="menu" ref={menu}>
         <button aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Maps</button>
@@ -56,6 +57,15 @@ export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }
       </div>
       <UndoButtons map={map} />
     </header>
+  )
+}
+
+function PanelsButton() {
+  const open = useUi((s) => s.paneOpen)
+  return (
+    <div className="menu">
+      <button aria-pressed={open} title={open ? 'Hide the panels on the right' : 'Show the panels on the right'} onClick={() => setUi({ paneOpen: !open, popup: null })}>Panels</button>
+    </div>
   )
 }
 

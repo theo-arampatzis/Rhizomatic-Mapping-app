@@ -37,7 +37,8 @@ export function marksOf(snap: Snapshot, hidden: ReadonlySet<string> = NONE): Ind
 }
 
 export const TAB_WIDTH = 32
-export const TAB_HEIGHT = 29
+/** An even margin around the marker: a circle above, a rounded square below. */
+const TAB = { top: { height: 29, radius: 14 }, bottom: { height: 30, radius: 8 } }
 const TAB_STEP = 34
 const ROW_STEP = 26
 
@@ -59,8 +60,8 @@ export function tabPoint(b: Box, i: number, side: 'top' | 'bottom'): Point {
 export function tabPaths(b: Box, count: number, side: 'top' | 'bottom') {
   const across = tabsAcross(b), dip = b.r ? 8 : 0, out: { path: string; x: number }[] = []
   for (let col = 0; col < Math.min(count, across); col++) {
-    const height = TAB_HEIGHT + Math.floor((count - 1 - col) / across) * ROW_STEP
-    const x = tabsStart(b) + col * TAB_STEP, r = 14
+    const height = TAB[side].height + Math.floor((count - 1 - col) / across) * ROW_STEP
+    const x = tabsStart(b) + col * TAB_STEP, r = TAB[side].radius
     const [from, to, dir] = side === 'top' ? [dip, -height, 1] : [b.h - dip, b.h + height, -1]
     const sweep = side === 'top' ? 1 : 0
     out.push({

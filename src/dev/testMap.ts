@@ -46,8 +46,8 @@ export function testMap(count = 600) {
     pin: { side: 'top', t: 0.95 }, text: i % 2 ? undefined : `Is this still true for ${WORDS[i % WORDS.length].toLowerCase()}?`,
   }))
   const panels: Panel[] = [
-    { id: 'p0', kind: 'analysis', name: 'Tables', color: 'blue', z: 0 },
-    { id: 'p1', kind: 'ideation', name: 'Research questions', color: 'purple', z: 1 },
+    { id: 'p0', kind: 'analysis', name: 'Tables', color: 'teal', z: 0 },
+    { id: 'p1', kind: 'ideation', name: 'Research questions', color: 'plum', z: 1 },
   ]
   const examples = ['Small table', 'Improvised table', 'Cube table', 'Rope table'].map((name, i): Example =>
     ({ id: `e${i}`, panelId: 'p0', name, symbol: 'ABCD'[i], z: i }))

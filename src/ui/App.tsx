@@ -6,7 +6,7 @@ import { NO_FILTERS } from '../model/filters'
 import { MapDoc, newId } from '../model/mapDoc'
 import { openMap, recentMaps, rememberMap, type SaveState } from '../model/storage'
 import { Board } from './Board'
-import { RightColumn } from './Panels'
+import { Panels } from './Panels'
 import { useDismissPopup } from './popups'
 import { GhostView, Sidebar } from './Sidebar'
 import { NO_GESTURE, rememberPersonal, restorePersonal, select, setUi, useUi } from './store'
@@ -38,7 +38,7 @@ export function App() {
       }
       select([])
       restorePersonal(mapId)
-      setUi({ editing: null, tool: 'select', popup: null, viewer: null, filters: NO_FILTERS, ...NO_GESTURE })
+      setUi({ editing: null, tool: 'select', popup: null, viewer: null, cropping: null, filters: NO_FILTERS, ...NO_GESTURE })
       setOpened({ id: mapId, ...o })
     })
     return () => { live = false }
@@ -66,17 +66,18 @@ function Editor({ map, mapId, saveState, ...nav }: {
 }) {
   const snap = useSyncExternalStore(map.subscribe, map.getSnapshot)
   const notice = useUi((s) => s.notice)
+  const paneOpen = useUi((s) => s.paneOpen)
   useShortcuts(map)
   useDismissPopup()
   useEffect(() => rememberPersonal(mapId), [mapId])
   const worthListing = snap.nodes.size > 0 || !!snap.name
   useEffect(() => { if (worthListing) rememberMap(mapId, snap.name) }, [mapId, snap.name, worthListing])
   return (
-    <div className="app">
+    <div className={paneOpen ? 'app' : 'app no-pane'}>
       <TopBar map={map} mapId={mapId} snap={snap} saveState={saveState} {...nav} />
       <Sidebar map={map} snap={snap} />
       <Board map={map} snap={snap} />
-      <RightColumn map={map} snap={snap} />
+      <Panels map={map} snap={snap} />
       <GhostView />
       <Viewer snap={snap} />
       <div className="notice" role="status">{notice && <span>{notice}</span>}</div>

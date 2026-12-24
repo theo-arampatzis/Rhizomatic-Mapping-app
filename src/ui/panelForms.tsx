@@ -1,24 +1,26 @@
 import { useRef, useState } from 'react'
-import { exampleName, fileKind, filesOf, webAddress } from '../model/examples'
+import { exampleName, fileKind, filesOf, pictureAddress, webAddress } from '../model/examples'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
-import { DARK, PANEL_COLORS, type ColorName } from '../model/palette'
+import { DARK, PANEL_COLORS, type PanelColor } from '../model/palette'
 import type { PanelKind } from '../model/types'
 import { addExampleFiles } from './files'
 import { formKeys, Swatches } from './forms'
-import { notify, openPanel, setUi } from './store'
+import { notify, openPanel, setFloating, setUi } from './store'
+import { picturesBlocked, usePictures } from './useAsset'
 
 const close = () => setUi({ popup: null })
 
-export const freeColors = (snap: Snapshot, kind: PanelKind, except?: string): ColorName[] => {
+export const freeColors = (snap: Snapshot, kind: PanelKind, except?: string): PanelColor[] => {
   const used = new Set([...snap.panels.values()].filter((p) => p.id !== except).map((p) => p.color))
-  return PANEL_COLORS[kind].filter((c) => !used.has(c))
+  return (PANEL_COLORS[kind] as readonly PanelColor[]).filter((c) => !used.has(c))
 }
 
 export function PanelForm({ map, snap, kind, id }: { map: MapDoc; snap: Snapshot; kind: PanelKind; id?: string }) {
   const existing = id ? snap.panels.get(id) : undefined
-  const colors = freeColors(snap, kind, id)
+  const free = freeColors(snap, kind, id)
+  const all: readonly PanelColor[] = PANEL_COLORS[kind]
   const [name, setName] = useState(existing?.name ?? '')
-  const [color, setColor] = useState<ColorName>(existing?.color ?? colors[0])
+  const [color, setColor] = useState<PanelColor>(existing?.color ?? free[0])
   const clean = name.trim().replace(/\s+/g, ' ')
   return (
     <form onKeyDown={formKeys} onSubmit={(e) => {
@@ -30,16 +32,32 @@ export function PanelForm({ map, snap, kind, id }: { map: MapDoc; snap: Snapshot
     }}>
       <input autoFocus aria-label="Panel name" maxLength={50} value={name} onChange={(e) => setName(e.target.value)}
         placeholder={kind === 'analysis' ? 'What you analyze, e.g. Puzzles' : 'What you look for, e.g. Research questions'} />
-      <Swatches names={colors} colors={DARK} value={color} onChange={setColor} />
+      <Swatches names={all} colors={DARK} value={color} used={new Set(all.filter((c) => !free.includes(c)))} onChange={setColor} />
       <div className="actions">
-        {existing && (
-          <button type="button" className="quiet danger" onClick={() => {
-            map.remove([existing.id])
-            close()
-            notify(`Deleted the panel “${existing.name}” and its markers. You can undo this.`)
-          }}>Delete panel</button>
-        )}
         <button type="submit" className="primary" disabled={!clean}>{existing ? 'Save' : 'Add panel'}</button>
+      </div>
+    </form>
+  )
+}
+
+/** Asks before a panel is erased, because its button sits next to ones used often. */
+export function EraseForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id: string }) {
+  const panel = snap.panels.get(id)
+  if (!panel) return null
+  const owners = panel.kind === 'analysis' ? map.examplesIn(id) : map.markersIn(id)
+  const n = owners.length, what = panel.kind === 'analysis' ? 'example' : 'marker'
+  return (
+    <form onKeyDown={formKeys} onSubmit={(e) => {
+      e.preventDefault()
+      map.remove([id])
+      setFloating(id, null)
+      close()
+      notify(`Deleted the panel “${panel.name}”. You can undo this.`)
+    }}>
+      <p className="question-text">Delete “{panel.name}”{n > 0 && ` and its ${n === 1 ? what : `${n} ${what}s`}`}?{n > 0 && ` ${n === 1 ? 'It' : 'They'} will also disappear from the map.`}</p>
+      <div className="actions">
+        <button type="button" className="quiet" onClick={close}>Cancel</button>
+        <button type="submit" autoFocus className="primary erase">Delete panel</button>
       </div>
     </form>
   )
@@ -55,13 +73,15 @@ export function ExampleForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id
   const [symbol, setSymbol] = useState(example?.symbol ?? '')
   const [address, setAddress] = useState('')
   const [badAddress, setBadAddress] = useState(false)
-  if (!example) return null
   const files = filesOf(snap, id)
+  const { pictures, checked } = usePictures(files)
+  if (!example) return null
+  const plainLinks = checked && files.some((f) => f.url && !pictures.has(f.id))
   const taken = map.examplesIn(example.panelId).some((e) => e.id !== id && e.symbol === symbol)
 
   const addLink = () => {
     if (!address.trim()) return true
-    const url = webAddress(address)
+    const typed = webAddress(address), url = typed && pictureAddress(typed)
     setBadAddress(!url)
     if (!url) return false
     map.addFile(id, { url, name: new URL(url).hostname.replace(/^www\./, '') })
@@ -77,7 +97,7 @@ export function ExampleForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id
       onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void addExampleFiles(map, id, [...e.clipboardData.files]) } }}
     >
       <div className="name-row">
-        <input className="symbol" aria-label="Marker letter or symbol" title="Letter or symbol on the marker" value={symbol} style={{ background: DARK[snap.panels.get(example.panelId)?.color ?? 'blue'] }}
+        <input className="symbol" aria-label="Marker letter or symbol" title="Letter or symbol on the marker" value={symbol} style={{ background: DARK[snap.panels.get(example.panelId)?.color ?? 'teal'] }}
           onFocus={(e) => e.target.select()}
           onChange={(e) => {
             // Keep the last character typed, so typing over the old one just works.
@@ -93,10 +113,15 @@ export function ExampleForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id
       {files.length > 0 && (
         <ul className="files">
           {files.map((f) => (
-            <li key={f.id}><small>{KIND_NAMES[fileKind(f) ?? 'link']}</small><span title={f.url ?? f.name}>{f.name}</span>
+            <li key={f.id}><small>{KIND_NAMES[pictures.has(f.id) ? 'image' : fileKind(f) ?? 'link']}</small><span title={f.url ?? f.name}>{f.name}</span>
               <button type="button" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => map.remove([f.id])}>×</button></li>
           ))}
         </ul>
+      )}
+      {plainLinks && (
+        <p className="tip">{picturesBlocked()
+          ? 'This preview can’t show pictures from other websites. Save the picture and upload it instead.'
+          : 'To show a picture from a website, right-click it, choose Copy image address, and paste that here.'}</p>
       )}
       <input ref={picker} type="file" hidden multiple accept="image/*,audio/*,video/*,application/pdf" data-example-files
         onChange={(e) => { void addExampleFiles(map, id, [...(e.target.files ?? [])]); e.target.value = '' }} />

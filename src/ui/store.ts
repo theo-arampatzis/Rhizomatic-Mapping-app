@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import { NO_FILTERS, type Filters } from '../model/filters'
-import type { MapDoc, Snapshot } from '../model/mapDoc'
+import { panelsInOrder, type MapDoc, type Snapshot } from '../model/mapDoc'
 import type { Box, Endpoint, PanelKind, Pin, Point, Sticker } from '../model/types'
 import type { View } from '../geometry/view'
+
+/** Where a form opens: at this height, beside the thing that was clicked. */
+export interface Beside { top: number; left: number; right: number }
 
 /** The one small window that can be open at a time. A click elsewhere closes it. */
 export type Popup =
@@ -11,9 +14,10 @@ export type Popup =
   | { kind: 'menu'; at: Point }
   | { kind: 'category'; id?: string; top: number; applyTo?: string[] }
   | { kind: 'linkType'; id?: string; top: number }
-  | { kind: 'panel'; panelKind: PanelKind; id?: string; top: number }
-  | { kind: 'example'; id: string; top: number }
-  | { kind: 'marker'; id: string; top: number }
+  | { kind: 'panel'; panelKind: PanelKind; id?: string; beside: Beside }
+  | { kind: 'erase'; id: string; beside: Beside }
+  | { kind: 'example'; id: string; beside: Beside }
+  | { kind: 'marker'; id: string; beside: Beside }
   /** The small card beside an Analysis marker on the map. */
   | { kind: 'card'; placementId: string }
   | { kind: 'questions' }
@@ -33,6 +37,8 @@ export interface LinkDraft {
   relink?: { linkId: string; end: 'from' | 'to' }
 }
 
+export interface Floating { x: number; y: number; z: number; minimized: boolean }
+
 /** Everything personal to this user and never shared: view, tool, selection. */
 interface UiState {
   view: View
@@ -44,6 +50,11 @@ interface UiState {
   drag: { ids: ReadonlySet<string>; dx: number; dy: number } | null
   linkDraft: LinkDraft | null
   marquee: Box | null
+  /** A rectangle or thought being drawn to size. */
+  drawing: { type: 'rectangle' | 'thought'; box: Box } | null
+  resizing: boolean
+  /** The picture being cropped. */
+  cropping: string | null
   /** The item that would receive what is being dragged. */
   dropTarget: string | null
   ghost: Ghost | null
@@ -54,6 +65,10 @@ interface UiState {
   hidden: ReadonlySet<string>
   /** Panels to show open, latest first. Null until the user chooses. */
   openPanels: readonly string[] | null
+  /** Panels taken out of the right column. The one used last is on top. */
+  floating: Readonly<Record<string, Floating>>
+  /** Whether the right column is shown. */
+  paneOpen: boolean
   viewer: { exampleId: string; fileId: string } | null
   spaceHeld: boolean
   fontEpoch: number
@@ -70,6 +85,9 @@ export const useUi = create<UiState>(() => ({
   drag: null,
   linkDraft: null,
   marquee: null,
+  drawing: null,
+  resizing: false,
+  cropping: null,
   dropTarget: null,
   ghost: null,
   popup: null,
@@ -77,6 +95,8 @@ export const useUi = create<UiState>(() => ({
   movingMark: null,
   hidden: new Set<string>(),
   openPanels: null,
+  floating: {},
+  paneOpen: true,
   viewer: null,
   spaceHeld: false,
   fontEpoch: 0,
@@ -106,9 +126,9 @@ export function toggleHidden(id: string) {
   setUi({ hidden })
 }
 
-/** At most two panels are open at a time. */
+/** At most two panels are open at a time in the right column. Floating ones don't count. */
 export function visiblePanels(snap: Snapshot, chosen: readonly string[] | null): readonly string[] {
-  return chosen ?? [...snap.panels.values()].sort((a, b) => a.z - b.z).slice(0, 2).map((p) => p.id)
+  return chosen ?? panelsInOrder(snap).slice(0, 2).map((p) => p.id)
 }
 
 export function openPanel(map: MapDoc, id: string) {
@@ -123,21 +143,39 @@ export function togglePanel(map: MapDoc, id: string) {
   else openPanel(map, id)
 }
 
+export function setFloating(id: string, change: Partial<Floating> | null) {
+  const { [id]: now, ...others } = ui().floating
+  if (!change) return setUi({ floating: others })
+  const z = Math.max(0, ...Object.values(others).map((f) => f.z)) + 1
+  setUi({ floating: { ...others, [id]: { ...(now ?? { x: 0, y: 0, minimized: false }), ...change, z } } })
+}
+
+/** Put a panel back in the right column, open. */
+export function dockPanel(map: MapDoc, id: string) {
+  setFloating(id, null)
+  setUi({ paneOpen: true })
+  openPanel(map, id)
+}
+
 const personalKey = (mapId: string) => `rm-view-${mapId}`
 
-/** Hidden markers and open panels are remembered per map, in this browser only. */
+/** Hidden markers and how the panels are arranged are remembered per map, in this browser only. */
 export function restorePersonal(mapId: string) {
-  let saved: { hidden?: unknown; openPanels?: unknown } = {}
+  let saved: { hidden?: unknown; openPanels?: unknown; paneOpen?: unknown; floating?: unknown } = {}
   try { saved = JSON.parse(localStorage.getItem(personalKey(mapId)) ?? '{}') ?? {} } catch { /* start fresh */ }
   setUi({
     hidden: new Set(Array.isArray(saved.hidden) ? saved.hidden.map(String) : []),
     openPanels: Array.isArray(saved.openPanels) ? saved.openPanels.map(String) : null,
+    paneOpen: saved.paneOpen !== false,
+    floating: Object.fromEntries(Object.entries((saved.floating ?? {}) as Record<string, Partial<Floating>>)
+      .filter(([, f]) => Number.isFinite(f?.x) && Number.isFinite(f?.y))
+      .map(([id, f]) => [id, { x: f.x!, y: f.y!, z: Number(f.z) || 0, minimized: !!f.minimized }])),
   })
 }
 
 export const rememberPersonal = (mapId: string) => useUi.subscribe((s, prev) => {
-  if (s.hidden === prev.hidden && s.openPanels === prev.openPanels) return
-  try { localStorage.setItem(personalKey(mapId), JSON.stringify({ hidden: [...s.hidden], openPanels: s.openPanels })) } catch { /* only a convenience */ }
+  if (s.hidden === prev.hidden && s.openPanels === prev.openPanels && s.floating === prev.floating && s.paneOpen === prev.paneOpen) return
+  try { localStorage.setItem(personalKey(mapId), JSON.stringify({ hidden: [...s.hidden], openPanels: s.openPanels, floating: s.floating, paneOpen: s.paneOpen })) } catch { /* only a convenience */ }
 })
 
 let noticeTimer: ReturnType<typeof setTimeout>
@@ -148,7 +186,7 @@ export function notify(notice: string) {
 }
 
 /** Everything a gesture may have left on screen. */
-export const NO_GESTURE = { drag: null, linkDraft: null, marquee: null, dropTarget: null, movingSticker: null, movingMark: null }
+export const NO_GESTURE = { drawing: null, resizing: false, drag: null, linkDraft: null, marquee: null, dropTarget: null, movingSticker: null, movingMark: null }
 
 /** Glide to a view, unless the user prefers less motion or moves the map meanwhile. */
 export function glideTo(to: View) {
@@ -173,7 +211,7 @@ export function jumpTo(p: Point) {
 }
 
 /** Add a node and start typing in it straight away. */
-export function placeNode(map: MapDoc, type: 'rectangle' | 'thought', at: Point) {
-  const id = map.addNode({ type, x: Math.round(at.x), y: Math.round(at.y) })
+export function placeNode(map: MapDoc, type: 'rectangle' | 'thought', at: Point, size?: { w: number; h: number }) {
+  const id = map.addNode({ type, ...size, x: Math.round(at.x), y: Math.round(at.y) })
   setUi({ tool: 'select', selection: new Set([id]), editing: { id, isNew: true } })
 }

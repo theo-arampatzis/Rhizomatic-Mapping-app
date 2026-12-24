@@ -11,7 +11,7 @@ import { glideTo, jumpTo, setFilters, setUi, ui, useUi } from './store'
 const QUERIES: { kind: QueryKind; label: string; explain: string }[] = [
   { kind: 'mostConnected', label: 'Most connected', explain: 'The 10 items with the most links' },
   { kind: 'floatingIslands', label: 'Floating islands', explain: 'Items with no links at all' },
-  { kind: 'halfIslands', label: 'Half islands', explain: 'Items with exactly one link' },
+  { kind: 'halfIslands', label: 'Peninsulas', explain: 'Items with exactly one link' },
   { kind: 'leastMapped', label: 'Least mapped', explain: 'Categories with the fewest items first' },
 ]
 

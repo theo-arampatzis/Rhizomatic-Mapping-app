@@ -3,7 +3,7 @@ import { floatingIslands, halfIslands, leastMapped, mostConnected } from './quer
 
 export type QueryKind = 'mostConnected' | 'floatingIslands' | 'halfIslands' | 'leastMapped'
 
-/** Links without a type can be filtered too, under this id. */
+/** Links without a type, and nodes without a category, can be filtered too, under this id. */
 export const UNTYPED_ID = 'untyped'
 
 /** One user's filters. Personal: never stored in the map. */
@@ -46,7 +46,7 @@ function linksWithin(snap: Snapshot, nodes: ReadonlySet<string>): Set<string> {
 const nodesOnly = (snap: Snapshot, nodes: Set<string>): Highlight => ({ nodes, links: linksWithin(snap, nodes) })
 
 const withCategory = (snap: Snapshot, ids: ReadonlySet<string>) =>
-  new Set([...snap.nodes.values()].filter((n) => n.categories.some((c) => ids.has(c))).map((n) => n.id))
+  new Set([...snap.nodes.values()].filter((n) => (n.categories.length ? n.categories.some((c) => ids.has(c)) : ids.has(UNTYPED_ID))).map((n) => n.id))
 
 function byLinkType(snap: Snapshot, types: ReadonlySet<string>): Highlight {
   const nodes = new Set<string>(), links = new Set<string>()
@@ -101,7 +101,7 @@ export function queryNodes(snap: Snapshot, query: NonNullable<Filters['query']>)
  */
 export function highlight(snap: Snapshot, f: Filters): Highlight | null {
   const active: Highlight[] = []
-  const categories = f.categories.filter((id) => snap.categories.has(id))
+  const categories = f.categories.filter((id) => id === UNTYPED_ID || snap.categories.has(id))
   if (categories.length) active.push(nodesOnly(snap, withCategory(snap, new Set(categories))))
   const types = f.linkTypes.filter((id) => id === UNTYPED_ID || snap.linkTypes.has(id))
   if (types.length) active.push(byLinkType(snap, new Set(types)))

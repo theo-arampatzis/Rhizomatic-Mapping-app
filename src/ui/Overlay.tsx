@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { boxOf, routeAll } from '../geometry/routing'
-import { FONT_SIZE, LINE_HEIGHT, layoutNode, nodeFill } from '../geometry/text'
+import { FONT_SIZE, FONT_SIZES, layoutNode, nodeFill } from '../geometry/text'
 import { boundsOf } from '../geometry/view'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { LIGHT } from '../model/palette'
 import type { NodeData } from '../model/types'
+import { Cropper } from './Cropper'
+import { CropIcon } from './icons'
 import { MapPopups } from './popups'
 import { setUi, useUi } from './store'
 
@@ -13,8 +15,8 @@ function TextEditor({ map, snap, node, isNew }: { map: MapDoc; snap: Snapshot; n
   const ref = useRef<HTMLTextAreaElement>(null)
   // The first change starts an undo step, unless the node itself was just added.
   const merge = useRef(isNew)
-  const { box, lines, textTop } = layoutNode(node, snap.categories)
-  const height = lines.length * LINE_HEIGHT
+  const { box, lines, textTop, fontSize, lineHeight, side } = layoutNode(node, snap.categories)
+  const height = Math.max(1, lines.length) * lineHeight
 
   useLayoutEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
   // The box grows with its text; keep the browser from scrolling inside it.
@@ -23,7 +25,8 @@ function TextEditor({ map, snap, node, isNew }: { map: MapDoc; snap: Snapshot; n
   return (
     <textarea
       ref={ref}
-      className={`node-editor ${node.type}`}
+      className={`node-editor ${node.type}${lines.length ? '' : ' starting'}`}
+      placeholder={node.type === 'image' ? 'Text' : undefined}
       aria-label="Node text"
       value={node.text}
       onChange={(e) => { map.setText(node.id, e.target.value, merge.current); merge.current = true }}
@@ -37,18 +40,22 @@ function TextEditor({ map, snap, node, isNew }: { map: MapDoc; snap: Snapshot; n
       }}
       onPointerDown={(e) => e.stopPropagation()}
       style={{
-        width: box.w - 8, height, fontSize: FONT_SIZE, lineHeight: `${LINE_HEIGHT}px`,
-        padding: `0 ${node.type === 'thought' ? 20 : 12}px`,
+        width: box.w - 8, height, fontSize, lineHeight: `${lineHeight}px`,
+        padding: `0 ${Math.max(0, side - 7)}px`,
         transform: `translate(${view.tx + (box.x + 4) * view.zoom}px, ${view.ty + (box.y + textTop) * view.zoom}px) scale(${view.zoom})`,
       }}
     />
   )
 }
 
-/** Sets the background of the selected nodes: white, or any category's color. */
-function FillBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: NodeData[] }) {
+/** Tools for the selected nodes: background, text size, and for a picture its crop and text. */
+function ItemBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: NodeData[] }) {
   const view = useUi((s) => s.view)
   const size = useUi((s) => s.size)
+  const bar = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(200)
+  useLayoutEffect(() => setWidth(bar.current!.offsetWidth))
+
   const bounds = boundsOf(nodes.map((n) => boxOf(snap, n)))!
   const fills = new Set(nodes.map((n) => nodeFill(n, snap.categories)))
   const current = fills.size === 1 ? [...fills][0] : undefined
@@ -57,33 +64,65 @@ function FillBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: Nod
   const above = view.ty + bounds.y * view.zoom - 72 - tabs
   const top = above > 8 ? above : view.ty + (bounds.y + bounds.h) * view.zoom + 36
   // Stay inside the board while its nodes are, at least partly.
-  const half = (58 + (snap.categories.size + 1) * 26) / 2 + 8
+  const half = width / 2 + 8
   const center = view.tx + (bounds.x + bounds.w / 2) * view.zoom
   const reach = (bounds.w / 2) * view.zoom
   const left = center + reach < 0 || center - reach > size.w ? center : Math.max(half, Math.min(size.w - half, center))
+
+  const withText = nodes.filter((n) => n.type !== 'image' || n.text)
+  const sizes = withText.map((n) => n.fontSize ?? FONT_SIZE)
+  const step = (by: 1 | -1) => map.setFontSizes(new Map(withText.map((n, i) => {
+    const at = FONT_SIZES.indexOf(sizes[i])
+    return [n.id, FONT_SIZES[Math.max(0, Math.min(FONT_SIZES.length - 1, at + by))]]
+  })))
+  const picture = nodes.length === 1 && nodes[0].type === 'image' ? nodes[0] : null
   return (
-    <div className="fillbar" data-ui style={{ left, top }}>
-      Fill
-      <button aria-label="White" title="White" aria-pressed={current === null} style={{ background: '#fff' }} onClick={() => map.setFill(ids, 'white')} />
-      {[...snap.categories.values()].sort((a, b) => a.z - b.z).map((c) => (
-        <button key={c.id} aria-label={c.name} title={c.name} aria-pressed={current === LIGHT[c.color]} style={{ background: LIGHT[c.color] }} onClick={() => map.setFill(ids, c.id)} />
-      ))}
+    <div ref={bar} className="fillbar" data-ui style={{ left, top }}>
+      {snap.categories.size > 0 && (
+        <>
+          Fill
+          <button aria-label="White" title="White" aria-pressed={current === null} style={{ background: '#fff' }} onClick={() => map.setFill(ids, 'white')} />
+          {[...snap.categories.values()].sort((a, b) => a.z - b.z).map((c) => (
+            <button key={c.id} aria-label={c.name} title={c.name} aria-pressed={current === LIGHT[c.color]} style={{ background: LIGHT[c.color] }} onClick={() => map.setFill(ids, c.id)} />
+          ))}
+          {(withText.length > 0 || picture) && <i />}
+        </>
+      )}
+      {withText.length > 0 && (
+        <>
+          <span className="letter" aria-hidden>A</span>
+          <button className="step" aria-label="Larger text" title="Larger text" disabled={Math.min(...sizes) >= FONT_SIZES.at(-1)!} onClick={() => step(1)}>+</button>
+          <button className="step" aria-label="Smaller text" title="Smaller text" disabled={Math.max(...sizes) <= FONT_SIZES[0]} onClick={() => step(-1)}>−</button>
+        </>
+      )}
+      {picture && (
+        <>
+          <button className="text-button" onClick={() => setUi({ editing: { id: picture.id, isNew: false } })}>{picture.text ? 'Edit text' : 'Add text'}</button>
+          <button className="text-button" onClick={() => setUi({ cropping: picture.id })}><CropIcon /> Crop</button>
+        </>
+      )}
     </div>
   )
 }
 
+const CORNERS = ['nw', 'ne', 'sw', 'se'] as const
+
 /** Controls drawn over the map at a constant size, whatever the zoom. */
 export function Overlay({ map, snap }: { map: MapDoc; snap: Snapshot }) {
-  const { view, selection, editing, drag, linkDraft, tool, marquee, ghost, movingSticker, movingMark, popup } = useUi()
+  const { view, selection, editing, drag, linkDraft, tool, marquee, ghost, movingSticker, movingMark, popup, drawing, resizing, cropping } = useUi()
   const editingNode = editing && snap.nodes.get(editing.id)
   const only = selection.size === 1 ? [...selection][0] : null
-  const idle = !drag && !linkDraft && !editing && !marquee && !ghost && !movingSticker && !movingMark && tool === 'select'
-  const node = idle && only ? snap.nodes.get(only) : undefined
+  const idle = !drag && !linkDraft && !editing && !marquee && !ghost && !movingSticker && !movingMark && !drawing && !cropping && tool === 'select'
+  const node = idle && !resizing && only ? snap.nodes.get(only) : undefined
   const curve = idle && only && snap.links.has(only) ? routeAll(snap).get(only) : undefined
 
   const at = (x: number, y: number) => ({ left: view.tx + x * view.zoom, top: view.ty + y * view.zoom })
   const box = node && boxOf(snap, node)
-  const filling = idle && !popup && snap.categories.size ? [...selection].map((id) => snap.nodes.get(id)).filter((n) => !!n) : []
+  const filling = idle && !resizing && !popup ? [...selection].map((id) => snap.nodes.get(id)).filter((n) => !!n) : []
+  // Corners stay available while typing, so that a new item can be sized at once.
+  const sized = editingNode || (idle && only ? snap.nodes.get(only) : undefined)
+  const outer = sized && boxOf(snap, sized)
+  const cropNode = cropping ? snap.nodes.get(cropping) : undefined
   const gap = 18 / view.zoom
   const past = (tabs?: number) => (tabs && box && tabs > box.w / 2 - 6 ? 26 : 0) // clear of marker tabs
   const dots = box && ([
@@ -96,13 +135,18 @@ export function Overlay({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       {dots?.map(([side, x, y]) => (
         <div key={side} className="handle connect" style={at(x, y)} data-connect={side} title="Drag to another item to link them" />
       ))}
+      {outer && CORNERS.map((c) => (
+        <div key={c} className={`handle corner ${c}`} data-resize={c} title="Drag to change the size. Double-click for the automatic size."
+          style={at(outer.x + (c[1] === 'e' ? outer.w : 0), outer.y + (c[0] === 's' ? outer.h : 0))} />
+      ))}
       {curve && (
         <>
           <div className="handle end" style={at(curve.a.x, curve.a.y)} data-end="from" title="Drag to attach elsewhere" />
           <div className="handle end" style={at(curve.b.x, curve.b.y)} data-end="to" title="Drag to attach elsewhere" />
         </>
       )}
-      {filling.length > 0 && <FillBar map={map} snap={snap} nodes={filling} />}
+      {filling.length > 0 && <ItemBar map={map} snap={snap} nodes={filling} />}
+      {cropNode && <Cropper key={cropNode.id} map={map} snap={snap} node={cropNode} />}
       <MapPopups map={map} snap={snap} />
       {editing && editingNode && <TextEditor key={editing.id} map={map} snap={snap} node={editingNode} isNew={editing.isNew} />}
     </div>

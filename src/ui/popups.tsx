@@ -7,6 +7,7 @@ import type { Point, Sticker } from '../model/types'
 import { LinkTypeForm } from './forms'
 import { cardPoint, ExampleCard } from './Panels'
 import { arrowEnds, LinkSample, UNTYPED } from './linkStyle'
+import { CheckIcon, TrashIcon } from './icons'
 import { setUi, useUi, type Popup } from './store'
 
 /** A click outside the open window, or Escape, closes it. */
@@ -91,12 +92,9 @@ function Note({ map, sticker, at, focus }: { map: MapDoc; sticker: Sticker; at: 
         onBlur={() => { merge.current = false }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.currentTarget.blur(); setUi({ popup: null }) } }} />
       <div className="note-actions">
-        <button onClick={() => map.setChecked(sticker.id, !sticker.checked)}>{sticker.checked ? 'Reopen' : 'Mark checked'}</button>
-        <button aria-pressed={!!sticker.keepOpen} title="Stay open when you click elsewhere. Everyone on the map sees it open."
-          onClick={() => { map.setKeepOpen(sticker.id, !sticker.keepOpen); setUi({ popup: sticker.keepOpen ? null : { kind: 'note', id: sticker.id } }) }}>
-          {sticker.keepOpen ? 'Close' : 'Keep open'}
-        </button>
-        <button className="danger" onClick={() => { map.remove([sticker.id]); setUi({ popup: null, selection: new Set() }) }}>Delete</button>
+        <button aria-label={sticker.checked ? 'Reopen' : 'Mark checked'} title={sticker.checked ? 'Checked. Click to reopen.' : 'Mark checked'} aria-pressed={!!sticker.checked}
+          onClick={() => map.setChecked(sticker.id, !sticker.checked)}><CheckIcon /></button>
+        <button aria-label="Delete" title="Delete" onClick={() => { map.remove([sticker.id]); setUi({ popup: null, selection: new Set() }) }}><TrashIcon /></button>
       </div>
     </Floating>
   )
@@ -107,7 +105,7 @@ function NodeMenu({ map, snap, at }: { map: MapDoc; snap: Snapshot; at: Point })
   const nodes = [...selection].map((id) => snap.nodes.get(id)).filter((n) => !!n)
   if (!nodes.length) return null
   const ids = nodes.map((n) => n.id)
-  const single = nodes.length === 1 && nodes[0].type !== 'image' ? nodes[0] : null
+  const single = nodes.length === 1 ? nodes[0] : null
   return (
     <Floating at={at} gap={2} className="node-menu">
       <div className="list" data-scroll>
@@ -124,7 +122,7 @@ function NodeMenu({ map, snap, at }: { map: MapDoc; snap: Snapshot; at: Point })
       </div>
       <button onClick={() => setUi({ popup: { kind: 'category', top: 230, applyTo: ids } })}><b>+</b>New category…</button>
       <hr />
-      {single && <button onClick={() => setUi({ popup: null, editing: { id: single.id, isNew: false } })}><b />Edit text</button>}
+      {single && <button onClick={() => setUi({ popup: null, editing: { id: single.id, isNew: false } })}><b />{single.type === 'image' && !single.text ? 'Add text' : 'Edit text'}</button>}
       <button className="danger" onClick={() => { map.remove(selection); setUi({ popup: null, selection: new Set() }) }}><b />Delete</button>
     </Floating>
   )
@@ -137,7 +135,7 @@ export function MapPopups({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const toScreen = (p: Point) => ({ x: view.tx + p.x * view.zoom, y: view.ty + p.y * view.zoom })
   const curves = routeAll(snap)
   const notes = [...snap.stickers.values()].filter((s) =>
-    s.kind === 'question' && s.id !== movingSticker?.id && (s.keepOpen || (popup?.kind === 'note' && popup.id === s.id)))
+    s.kind === 'question' && s.id !== movingSticker?.id && popup?.kind === 'note' && popup.id === s.id)
   return (
     <>
       {notes.map((s) => {

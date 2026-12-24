@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { swallowClick } from './dragOut'
 
 /**
  * Reorder items inside a container by dragging. Items carry `data-sort` with
@@ -29,10 +30,7 @@ export function useSort(direction: 'column' | 'flow', move: (id: string, before:
       window.removeEventListener('pointercancel', finish)
       setState(null)
       if (!current) return
-      // Swallow the click that follows a drag.
-      const swallow = (c: Event) => { c.stopPropagation(); c.preventDefault() }
-      window.addEventListener('click', swallow, { capture: true, once: true })
-      setTimeout(() => window.removeEventListener('click', swallow, true))
+      swallowClick()
       if (e.type === 'pointerup') move(id, current.before)
     }
     window.addEventListener('pointermove', onMove)

@@ -3,14 +3,22 @@ import { exampleName, fileKind, filesOf, webAddress } from '../model/examples'
 import type { Snapshot } from '../model/mapDoc'
 import type { ExampleFile } from '../model/types'
 import { setUi, useUi } from './store'
-import { useAsset } from './useAsset'
+import { useAsset, usePictures } from './useAsset'
 
-function Content({ file }: { file: ExampleFile }) {
+function Content({ file, picture }: { file: ExampleFile; picture: boolean }) {
   const kind = fileKind(file)
   const url = useAsset(file.assetId)
   if (kind === 'link') {
     // Checked again here, because the map's data may come from someone else.
     const address = webAddress(file.url!)
+    if (picture && address) {
+      return (
+        <div className="pdf">
+          <img src={address} alt={file.name} referrerPolicy="no-referrer" />
+          <a href={address} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
+        </div>
+      )
+    }
     return <div className="open-elsewhere"><p>{file.url}</p>{address && <a href={address} target="_blank" rel="noopener noreferrer">Open the page</a>}</div>
   }
   if (url === null) return <p>Loading…</p>
@@ -32,6 +40,7 @@ export function Viewer({ snap }: { snap: Snapshot }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const example = viewer && snap.examples.get(viewer.exampleId)
   const files = example ? filesOf(snap, example.id) : []
+  const { pictures } = usePictures(files)
   const at = files.findIndex((f) => f.id === viewer?.fileId)
   const shown = at >= 0
   useEffect(() => { if (shown && !dialog.current?.open) dialog.current?.showModal() }, [shown])
@@ -51,7 +60,7 @@ export function Viewer({ snap }: { snap: Snapshot }) {
         {files.length > 1 && <><button aria-label="Previous file" onClick={() => go(-1)}>‹</button><span>{at + 1} of {files.length}</span><button aria-label="Next file" onClick={() => go(1)}>›</button></>}
         <button onClick={() => setUi({ viewer: null })}>Close</button>
       </header>
-      <div className="viewer-body"><Content key={files[at].id} file={files[at]} /></div>
+      <div className="viewer-body"><Content key={files[at].id} file={files[at]} picture={pictures.has(files[at].id)} /></div>
     </dialog>
   )
 }

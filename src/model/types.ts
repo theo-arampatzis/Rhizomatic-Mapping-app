@@ -1,5 +1,5 @@
 /** Shared vocabulary. Terms follow the glossary in the product specification. */
-import type { ColorName, LinkColor } from './palette'
+import type { ColorName, LinkColor, PanelColor } from './palette'
 
 export type NodeType = 'rectangle' | 'thought' | 'image'
 export type Side = 'left' | 'right' | 'top' | 'bottom'
@@ -15,6 +15,9 @@ export interface Box { x: number; y: number; w: number; h: number; r: number; ta
 /** A fixed attachment point: a side, and how far along it (0 to 1). */
 export interface Pin { side: Side; t: number }
 
+/** The visible part of a picture, as fractions of its full width and height. */
+export interface Crop { x: number; y: number; w: number; h: number }
+
 export interface NodeData {
   id: string
   type: NodeType
@@ -24,10 +27,17 @@ export interface NodeData {
   /** Stacking order. */
   z: number
   text: string
-  /** Images only: key in the asset store, and display size. */
-  assetId?: string
+  /**
+   * Images: the size the picture is shown at, after cropping.
+   * Rectangles and thoughts: a size chosen by hand, which still grows to fit the text. Absent = automatic.
+   */
   w?: number
   h?: number
+  /** Absent = the standard size. */
+  fontSize?: number
+  /** Images only: key in the asset store, and the visible part. */
+  assetId?: string
+  crop?: Crop
   /** Category ids, in the order they were added. */
   categories: string[]
   /** A chosen background: a category id, or 'white'. Absent = automatic. */
@@ -80,13 +90,12 @@ export interface Sticker {
   /** Question marks only. */
   text?: string
   checked?: boolean
-  /** The note stays open when people click elsewhere. */
-  keepOpen?: boolean
 }
 
 export type PanelKind = 'analysis' | 'ideation'
 
-export interface Panel { id: string; kind: PanelKind; name: string; color: ColorName; z: number }
+/** `order` is set once a panel has been moved; until then panels follow `z`. */
+export interface Panel { id: string; kind: PanelKind; name: string; color: PanelColor; order?: number; z: number }
 
 /** One existing work in an Analysis panel. Its marker is a single letter or symbol. */
 export interface Example { id: string; panelId: string; symbol: string; name: string; z: number }

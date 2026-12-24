@@ -70,8 +70,8 @@ export function World({ snap }: { snap: Snapshot }) {
     return useUi.subscribe((s, prev) => { if (s.view !== prev.view) apply() })
   }, [])
 
-  const { selection, drag, draft, marquee, editingId, epoch, dropTarget, movingSticker, filters, hidden, movingMark } = useUi(useShallow((s) => ({
-    selection: s.selection, drag: s.drag, draft: s.linkDraft, marquee: s.marquee, dropTarget: s.dropTarget,
+  const { drawing, chosenLink, selection, drag, draft, marquee, editingId, epoch, dropTarget, movingSticker, filters, hidden, movingMark } = useUi(useShallow((s) => ({
+    drawing: s.drawing, chosenLink: s.popup?.kind === 'link' ? s.popup.id : null, selection: s.selection, drag: s.drag, draft: s.linkDraft, marquee: s.marquee, dropTarget: s.dropTarget,
     editingId: s.editing?.id, epoch: s.fontEpoch, movingSticker: s.movingSticker, filters: s.filters, hidden: s.hidden, movingMark: s.movingMark,
   })))
 
@@ -92,7 +92,7 @@ export function World({ snap }: { snap: Snapshot }) {
         const curve = curves.get(l.id)
         return curve && l.id !== draft?.relink?.linkId && (
           <LinkView key={l.id} link={l} type={l.typeId ? snap.linkTypes.get(l.typeId) : undefined} curve={curve} epoch={epoch}
-            selected={selection.has(l.id)} target={dropTarget === l.id} dim={!!lit && !lit.links.has(l.id)} />
+            selected={selection.has(l.id) && l.id !== chosenLink} target={dropTarget === l.id} dim={!!lit && !lit.links.has(l.id)} />
         )
       })}
       {nodes.map((n) => {
@@ -118,6 +118,8 @@ export function World({ snap }: { snap: Snapshot }) {
         )
       })}
       {draftPath && <path className="link-draft" d={curvePath(draftPath)} />}
+      {drawing && <rect className="drawing" x={drawing.box.x} y={drawing.box.y} width={drawing.box.w} height={drawing.box.h}
+        rx={drawing.type === 'thought' ? Math.min(100, drawing.box.h / 2, drawing.box.w / 2) : 0} />}
       {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
     </g>
   )

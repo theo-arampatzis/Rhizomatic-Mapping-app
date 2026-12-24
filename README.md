@@ -4,7 +4,7 @@ A browser-based whiteboard for Rhizomatic Mapping, a visual method for strategic
 thinking developed by Ravid Rovner. Content is placed on an open board and joined
 by links, with no root and no hierarchy.
 
-**Status: phase 4 of 6.** Maps are saved in your own browser.
+**Status: phase 4 of 6, with the product owner's first round of feedback.** Maps are saved in your own browser.
 
 ## Run it
 
@@ -27,7 +27,9 @@ Then open the address it prints, usually http://localhost:5173.
 ## What works now
 
 - Infinite canvas with pan, zoom, dot grid and mini-map
-- Rectangles, thoughts, and images (upload, paste or drop)
+- Rectangles, thoughts, and images (upload, paste or drop), with adjustable size and text size
+- Cropping images, and text below them
+- Copying items with Ctrl+D, or Ctrl+C and Ctrl+V, also between maps
 - Curved links that find new anchor points when a node moves
 - Categories: drag them from the legend onto items, or right-click an item
 - Automatic and chosen background colors
@@ -35,8 +37,9 @@ Then open the address it prints, usually http://localhost:5173.
 - Links that end on other links, for commenting on a connection
 - Question marks with notes and a list, and stars
 - Filters: click categories, link types or an item to highlight what belongs to it
-- Queries: most connected, floating islands, half islands and least mapped categories
+- Queries: most connected, floating islands, peninsulas and least mapped categories
 - Analysis panels: examples with images, audio, video, PDFs and web links, and lettered markers
+- Panels can be reordered, floated over the map, or hidden with the Panels button
 - Ideation panels: numbered markers, live lists of items, and propositions
 - Search by text, category or example, ignoring case and accents
 - Multi-select, move, delete, undo and redo
@@ -65,7 +68,9 @@ Decisions worth knowing before changing things:
 
 - **Each map is a [Yjs](https://yjs.dev) document**, so live sync can be added in
   phase 5 without rebuilding it. Undo covers only the local user's actions.
-- **Node size is calculated, not stored**, so users can never disagree about it.
+- **Node size is calculated from content**, plus a size if the user chose one, so
+  users can never disagree about it.
+- **Earlier panel colors are converted** when a map opens (`EARLIER_PANEL_COLORS`).
 - **Colors are stored by name**, so shades can be tuned in `src/model/palette.ts`.
 - **Personal state stays out of the document**: view, tool and selection live in
   `src/ui/store.ts`.

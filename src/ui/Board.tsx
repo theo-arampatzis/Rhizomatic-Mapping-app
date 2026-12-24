@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contains, curveTouches, pinForDrop } from '../geometry/links'
 import { attachAt, boxOf, nodeAt, routeAll, stickerAt, stickerPoint } from '../geometry/routing'
+import { layoutNode, resizeTo, type Corner } from '../geometry/text'
 import { boundsOf, fitView, toWorld, zoomAt } from '../geometry/view'
 import { currentHighlight } from '../model/filters'
 import { DARK } from '../model/palette'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Side } from '../model/types'
+import { copySelection, pasteItems } from './clipboard'
+import { overMap } from './dragOut'
 import { addImages } from './images'
 import { MiniMap } from './MiniMap'
 import { Overlay } from './Overlay'
@@ -21,6 +24,8 @@ type Gesture =
   | { kind: 'move'; start: Point }
   | { kind: 'marquee'; start: Point; base: ReadonlySet<string> }
   | { kind: 'link' }
+  | { kind: 'draw'; type: 'rectangle' | 'thought'; start: Point }
+  | { kind: 'resize'; id: string; corner: Corner; grip: Point; changed: boolean }
   | { kind: 'sticker'; id: string }
   | { kind: 'mark'; id: string; start: Point; moved: boolean }
 
@@ -55,6 +60,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const pointer = useRef<Point | null>(null)
   const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(clickTimer.current), [])
+  const cornerPress = useRef(-1000)
   const [panning, setPanning] = useState(false)
   const tool = useUi((s) => s.tool)
   const spaceHeld = useUi((s) => s.spaceHeld)
@@ -116,18 +122,23 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Paste images at the pointer.
+  // Copy items; paste items or images at the pointer.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if ((e.target as HTMLElement).closest?.('input, textarea')) return
+      const { view, size } = ui()
+      if (pasteItems(map, e, pointer.current && toWorld(view, pointer.current))) return e.preventDefault()
       const files = [...(e.clipboardData?.files ?? [])]
       if (!files.length) return
       e.preventDefault()
-      const { view, size } = ui()
       void addImages(map, files, toWorld(view, pointer.current ?? { x: size.w / 2, y: size.h / 2 }))
     }
+    const onCopy = (e: ClipboardEvent) => {
+      if (!(e.target as HTMLElement).closest?.('input, textarea') && !getSelection()?.toString()) copySelection(map, e)
+    }
     window.addEventListener('paste', onPaste)
-    return () => window.removeEventListener('paste', onPaste)
+    window.addEventListener('copy', onCopy)
+    return () => { window.removeEventListener('paste', onPaste); window.removeEventListener('copy', onCopy) }
   }, [map])
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -151,12 +162,30 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       setPanning(true)
       return
     }
-    if (s.tool === 'rectangle' || s.tool === 'thought') return placeNode(map, s.tool, w)
+    if (s.tool === 'rectangle' || s.tool === 'thought') {
+      gesture.current = { kind: 'draw', type: s.tool, start: w }
+      return
+    }
     if (s.tool === 'question' || s.tool === 'star') return placeSticker(map, s.tool, w)
 
     const connect = target.closest('[data-connect]')?.getAttribute('data-connect') as Side | undefined
     const end = target.closest('[data-end]')?.getAttribute('data-end') as 'from' | 'to' | undefined
     const only = [...s.selection][0]
+    const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Corner | undefined
+    const sized = corner && only ? snap.nodes.get(only) : undefined
+    if (corner && sized) {
+      const b = boxOf(snap, sized)
+      // Keep the pointer's offset from the corner, so the item doesn't jump when grabbed.
+      const grip = { x: w.x - (corner[1] === 'e' ? b.x + b.w : b.x), y: w.y - (corner[0] === 's' ? b.y + b.h : b.y) }
+      // Two quick presses on a corner. The browser reports the double-click on the board, not on the corner.
+      const twice = performance.now() - cornerPress.current < 400
+      if (twice && sized.type !== 'image') {
+        if (sized.w || sized.h) map.resizeNode(only, { x: sized.x, y: sized.y }, false)
+        return
+      }
+      gesture.current = { kind: 'resize', id: only, corner, grip, changed: false }
+      return
+    }
     if (connect && only) {
       gesture.current = { kind: 'link' }
       setUi({ linkDraft: { fixed: { kind: 'node', id: only }, to: w } })
@@ -222,11 +251,23 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     if (g.kind === 'pan') {
       setUi({ view: { ...view, tx: view.tx + p.x - g.last.x, ty: view.ty + p.y - g.last.y } })
       g.last = p
+    } else if (g.kind === 'draw') {
+      if (!ui().drawing && Math.hypot(w.x - g.start.x, w.y - g.start.y) * view.zoom < DRAG_THRESHOLD * 2) return
+      setUi({ drawing: { type: g.type, box: { x: Math.min(g.start.x, w.x), y: Math.min(g.start.y, w.y), w: Math.abs(w.x - g.start.x), h: Math.abs(w.y - g.start.y), r: 0 } } })
+    } else if (g.kind === 'resize') {
+      const node = map.getSnapshot().nodes.get(g.id)
+      if (!node) return
+      const to = resizeTo(node, snap.categories, g.corner, { x: w.x - g.grip.x, y: w.y - g.grip.y })
+      const now = layoutNode(node, snap.categories).box
+      if (!g.changed && Math.abs(to.w - (node.w ?? now.w)) < 2 && Math.abs(to.h - (node.h ?? now.h)) < 2) return
+      map.resizeNode(g.id, to, g.changed)
+      g.changed = true
+      if (!ui().resizing) setUi({ resizing: true })
     } else if (g.kind === 'mark') {
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return
       g.moved = true
       const look = markLook(snap, g.id)
-      if (look) setUi({ movingMark: g.id, ghost: { kind: 'mark', x: e.clientX, y: e.clientY, mark: look }, dropTarget: markTarget(map, look.kind, w)?.id ?? null })
+      if (look) setUi({ movingMark: g.id, ghost: { kind: 'mark', x: e.clientX, y: e.clientY, mark: look }, dropTarget: (overMap(e) && markTarget(map, look.kind, w)?.id) || null })
     } else if (g.kind === 'press') {
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return
       if (snap.stickers.has(g.id)) {
@@ -268,12 +309,20 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     setPanning(false)
     if (!g) return
     const { drag, linkDraft, selection, view } = ui()
-    if (g.kind === 'mark') {
+    if (g.kind === 'draw') {
+      const box = ui().drawing?.box
+      setUi({ drawing: null })
+      if (box) placeNode(map, g.type, { x: box.x + box.w / 2, y: box.y + box.h / 2 }, { w: Math.round(Math.max(60, box.w)), h: Math.round(Math.max(36, box.h)) })
+      else placeNode(map, g.type, g.start)
+    } else if (g.kind === 'resize') {
+      cornerPress.current = g.changed ? -1000 : performance.now()
+      setUi({ resizing: false })
+    } else if (g.kind === 'mark') {
       const look = markLook(snap, g.id), placement = snap.placements.get(g.id)
       setUi({ movingMark: null, ghost: null, dropTarget: null })
       if (!look || !placement) return
       if (g.moved) {
-        const on = markTarget(map, look.kind, toWorld(view, local(e)))
+        const on = overMap(e) ? markTarget(map, look.kind, toWorld(view, local(e))) : null
         // Let go over nothing: the marker goes back to its panel.
         if (on) map.movePlacement(g.id, on)
         else map.remove([g.id])
@@ -328,11 +377,12 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         clearTimeout(clickTimer.current)
         if ((e.target as Element).closest('[data-ui]') || ui().tool !== 'select') return
         const p = toWorld(ui().view, local(e))
+        if (performance.now() - cornerPress.current < 600) return
         if (stickerAt(snap, p, STICKER_RADIUS) || (e.target as Element).closest('[data-mark]')) return
         const n = nodeAt(snap, p)
         const linkId = !n && [...ui().selection][0]
         if (linkId && snap.links.has(linkId)) setUi({ popup: { kind: 'link', id: linkId, editLabel: true } })
-        if (n && n.type !== 'image') setUi({ editing: { id: n.id, isNew: false }, selection: new Set([n.id]) })
+        if (n) setUi({ editing: { id: n.id, isNew: false }, selection: new Set([n.id]) })
       }}
       onContextMenu={(e) => {
         if ((e.target as Element).closest('input, textarea')) return

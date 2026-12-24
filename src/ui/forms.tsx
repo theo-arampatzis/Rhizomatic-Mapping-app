@@ -5,15 +5,16 @@ import type { Arrows, LineStyle, LinkType } from '../model/types'
 import { LinkSample } from './linkStyle'
 import { notify, setUi } from './store'
 
+/** Colors to choose from. Ones already used elsewhere show a dot and can't be chosen. */
 export function Swatches<T extends string>({ names, colors, value, used, onChange }: {
-  names: readonly T[]; colors: Record<T, string>; value: T; used?: ReadonlySet<T>; onChange: (c: T) => void
+  names: readonly T[]; colors: Record<T, string>; value: T | null; used?: ReadonlySet<T>; onChange: (c: T) => void
 }) {
   return (
     <div className="swatches" role="radiogroup" aria-label="Color">
       {names.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={c}
+        <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={c} disabled={used?.has(c)}
           title={used?.has(c) ? `${c} (already used)` : c} style={{ background: colors[c] }} onClick={() => onChange(c)}>
-          {used?.has(c) && c !== value && <i />}
+          {used?.has(c) && <i />}
         </button>
       ))}
     </div>
@@ -29,16 +30,17 @@ export const formKeys = (e: React.KeyboardEvent<HTMLFormElement>) => {
 export function CategoryForm({ map, snap, id, applyTo }: { map: MapDoc; snap: Snapshot; id?: string; applyTo?: string[] }) {
   const existing = id ? snap.categories.get(id) : undefined
   const others = [...snap.categories.values()].filter((c) => c.id !== id)
-  const used = new Set(others.map((c) => c.color))
+  // In maps from before colors were exclusive, a category may keep the color it shares.
+  const used = new Set(others.map((c) => c.color).filter((c) => c !== existing?.color))
   const [name, setName] = useState(existing?.name ?? '')
-  const [color, setColor] = useState<ColorName>(existing?.color ?? COLOR_NAMES.find((c) => !used.has(c)) ?? 'blue')
+  const [color, setColor] = useState<ColorName | null>(existing?.color ?? COLOR_NAMES.find((c) => !used.has(c)) ?? null)
   const clean = name.trim().replace(/\s+/g, ' ')
   const duplicate = others.some((c) => c.name.toLowerCase() === clean.toLowerCase())
 
   return (
     <form onKeyDown={formKeys} onSubmit={(e) => {
       e.preventDefault()
-      if (!clean || duplicate) return
+      if (!clean || duplicate || !color) return
       if (existing) map.updateCategory(existing.id, { name: clean, color })
       else {
         const created = map.addCategory({ name: clean, color })
@@ -48,6 +50,7 @@ export function CategoryForm({ map, snap, id, applyTo }: { map: MapDoc; snap: Sn
     }}>
       <input autoFocus aria-label="Category name" placeholder="Category name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
       <Swatches names={COLOR_NAMES} colors={LIGHT} value={color} used={used} onChange={setColor} />
+      {!color && <p className="problem">All {COLOR_NAMES.length} colors are in use. Delete a category to free one.</p>}
       {duplicate && <p className="problem">There’s already a category with this name.</p>}
       <div className="actions">
         {existing && (
@@ -58,7 +61,7 @@ export function CategoryForm({ map, snap, id, applyTo }: { map: MapDoc; snap: Sn
             notify(`Deleted “${existing.name}”${count ? ` and removed it from ${count} ${count === 1 ? 'item' : 'items'}` : ''}. You can undo this.`)
           }}>Delete</button>
         )}
-        <button type="submit" className="primary" disabled={!clean || duplicate}>{existing ? 'Save' : 'Add category'}</button>
+        <button type="submit" className="primary" disabled={!clean || duplicate || !color}>{existing ? 'Save' : 'Add category'}</button>
       </div>
     </form>
   )

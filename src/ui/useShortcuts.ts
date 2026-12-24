@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { MapDoc } from '../model/mapDoc'
 import { fitMap, zoomBy } from './Board'
+import { duplicateSelection } from './clipboard'
 import { clearFilters, NO_GESTURE, select, setUi, ui, type Tool } from './store'
 
 const TOOLS: Record<string, Tool> = { v: 'select', h: 'hand', r: 'rectangle', t: 'thought', l: 'link', q: 'question', s: 'star' }
@@ -12,8 +13,8 @@ export function useShortcuts(map: MapDoc) {
       const target = e.target as HTMLElement
       if (target.closest?.('input, textarea')) return
       const s = ui()
-      if (s.viewer) return
-      const busy = !!(s.drag || s.linkDraft || s.marquee || s.movingSticker || s.movingMark || s.ghost)
+      if (s.viewer || s.cropping) return
+      const busy = !!(s.drag || s.linkDraft || s.marquee || s.movingSticker || s.movingMark || s.ghost || s.drawing || s.resizing)
       const key = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z' || key === 'y') {
@@ -25,6 +26,9 @@ export function useShortcuts(map: MapDoc) {
           e.preventDefault()
           const { nodes, links } = map.getSnapshot()
           select([...nodes.keys(), ...links.keys()])
+        } else if (key === 'd') {
+          e.preventDefault()
+          if (!busy) duplicateSelection(map)
         } else if (key === '=' || key === '+') { e.preventDefault(); zoomBy(1.25) }
         else if (key === '-') { e.preventDefault(); zoomBy(1 / 1.25) }
         else if (key === '0') { e.preventDefault(); zoomBy(1 / s.view.zoom) }
@@ -47,7 +51,7 @@ export function useShortcuts(map: MapDoc) {
         if (!s.popup && !busy) clearFilters()
       } else if (key === 'enter' && s.selection.size === 1 && !target.closest?.('button')) {
         const node = map.getSnapshot().nodes.get([...s.selection][0])
-        if (node && node.type !== 'image') { e.preventDefault(); setUi({ editing: { id: node.id, isNew: false } }) }
+        if (node) { e.preventDefault(); setUi({ editing: { id: node.id, isNew: false } }) }
       } else if (ARROWS[e.key]) {
         e.preventDefault()
         if (busy) return

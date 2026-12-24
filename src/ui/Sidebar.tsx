@@ -12,7 +12,7 @@ import { placeNode, setUi, ui, useUi, type Ghost, type Tool } from './store'
 const ICONS = {
   rectangle: <rect x="3" y="5" width="18" height="14" rx="1" />,
   thought: <rect x="2.5" y="6" width="19" height="12" rx="6" />,
-  link: <path d="M4 18c7 0 6-11 14-11M14.5 3.5 18.5 7l-4 3.5" />,
+  link: <path d="M3.5 18.5c9 0 6.5-11.5 16.5-11.5M16 2.9 20.2 7 16 11.1" />,
   image: <><rect x="3" y="4.5" width="18" height="15" rx="1.5" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4" /></>,
   question: <g transform="translate(12 12) scale(.95)"><StickerIcon kind="question" /></g>,
   star: <g transform="translate(12 12)"><StickerIcon kind="star" /></g>,
@@ -43,10 +43,10 @@ export function Sidebar({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     <aside className="sidebar">
       <div className="scroll">
         <div className="tools">
-          {button('rectangle', 'Rectangle', 'Drag onto the map, or click and then click the map (R)', node('rectangle'))}
-          {button('thought', 'Thought', 'Drag onto the map, or click and then click the map (T)', node('thought'))}
-          {button('link', 'Link', 'Drag from one item to another item or link (L)', { onClick: toggle('link') })}
+          {button('rectangle', 'Rectangle', 'Drag onto the map, or click here and then click or draw on the map (R)', node('rectangle'))}
+          {button('thought', 'Thought', 'Drag onto the map, or click here and then click or draw on the map (T)', node('thought'))}
           {button('image', 'Image', 'Upload images, or paste them with Ctrl+V', { onClick: () => file.current?.click() })}
+          {button('link', 'Link', 'Drag from one item to another item or link (L)', { onClick: toggle('link') })}
           {button('question', 'Question', 'Drag onto an item or a link (Q)', sticker('question'))}
           {button('star', 'Star', 'Drag onto an item or a link (S)', sticker('star'))}
         </div>

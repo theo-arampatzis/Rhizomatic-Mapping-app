@@ -1,12 +1,20 @@
 import { memo } from 'react'
 import { tabPaths, tabPoint, TAB_WIDTH, type Mark, type Marks } from '../geometry/marks'
-import { CHIP_FONT_SIZE, CHIP_HEIGHT, FONT_SIZE, IMAGE_PADDING, LINE_HEIGHT, layoutNode, nodeFill } from '../geometry/text'
-import type { Category, NodeData } from '../model/types'
+import { CHIP_FONT_SIZE, CHIP_HEIGHT, IMAGE_PADDING, layoutNode, nodeFill } from '../geometry/text'
+import type { Category, Crop, NodeData } from '../model/types'
 import { MarkIcon } from './marks'
 import { useAsset } from './useAsset'
 
-function NodeImage({ assetId, x, w, h }: { assetId: string; x: number; w: number; h: number }) {
+function NodeImage({ assetId, x, w, h, crop }: { assetId: string; x: number; w: number; h: number; crop?: Crop }) {
   const url = useAsset(assetId)
+  if (url && crop) {
+    const fullW = w / crop.w, fullH = h / crop.h
+    return (
+      <svg x={x} y={IMAGE_PADDING} width={w} height={h} viewBox={`${crop.x * fullW} ${crop.y * fullH} ${w} ${h}`}>
+        <image href={url} width={fullW} height={fullH} preserveAspectRatio="none" />
+      </svg>
+    )
+  }
   if (url) return <image href={url} x={x} y={IMAGE_PADDING} width={w} height={h} />
   return (
     <>
@@ -38,7 +46,7 @@ interface Props {
 }
 
 export const NodeView = memo(function NodeView({ marks, selectedMark, node, categories, dx, dy, selected, target, editing, dim }: Props) {
-  const { box, lines, textTop, chips } = layoutNode(node, categories)
+  const { box, lines, textTop, fontSize, lineHeight, chips } = layoutNode(node, categories)
   const { w, h, r } = box
   const imageWidth = node.w ?? 160
   const fill = nodeFill(node, categories) ?? '#fff'
@@ -59,9 +67,9 @@ export const NodeView = memo(function NodeView({ marks, selectedMark, node, cate
       {!r && sides.map((side) => tabPaths(box, marks![side].length, side).map((t) => (
         <rect key={side + t.x} x={t.x + 0.5} y={side === 'top' ? -1 : h - 1} width={TAB_WIDTH - 1} height={2} fill={fill} />
       )))}
-      {node.type === 'image' && <NodeImage assetId={node.assetId ?? ''} x={(w - imageWidth) / 2} w={imageWidth} h={node.h ?? 100} />}
+      {node.type === 'image' && <NodeImage assetId={node.assetId ?? ''} x={(w - imageWidth) / 2} w={imageWidth} h={node.h ?? 100} crop={node.crop} />}
       {!editing && lines.map((line, i) => (
-        <text key={i} x={w / 2} y={textTop + (i + 0.5) * LINE_HEIGHT + FONT_SIZE * 0.35}>{line}</text>
+        <text key={i} x={w / 2} y={textTop + (i + 0.5) * lineHeight + fontSize * 0.35} style={{ fontSize }}>{line}</text>
       ))}
       {chips.map((c) => (
         <g key={c.id} transform={`translate(${c.x} ${c.y})`} className="chip">

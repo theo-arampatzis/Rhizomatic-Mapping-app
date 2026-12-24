@@ -18,7 +18,7 @@ export function Legend({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const filters = useUi((s) => s.filters)
   const counts = useMemo(() => {
     const out = new Map<string, number>()
-    for (const n of snap.nodes.values()) for (const c of n.categories) out.set(c, (out.get(c) ?? 0) + 1)
+    for (const n of snap.nodes.values()) for (const c of n.categories.length ? n.categories : [UNTYPED_ID]) out.set(c, (out.get(c) ?? 0) + 1)
     return out
   }, [snap.nodes])
   const categories = [...snap.categories.values()].sort(byZ)
@@ -47,6 +47,11 @@ export function Legend({ map, snap }: { map: MapDoc; snap: Snapshot }) {
             <span className="count">{counts.get(c.id) ?? 0}</span>
           </div>
         ))}
+        <div className="row">
+          <button className="category untyped" aria-pressed={filters.categories.includes(UNTYPED_ID)} title="Highlight items without a category"
+            onClick={() => toggleFilter('categories', UNTYPED_ID)}>untyped</button>
+          <span className="count">{counts.get(UNTYPED_ID) ?? 0}</span>
+        </div>
       </section>
       <section>
         <h2>Link types <button aria-label="Add a link type" title="Add a link type" onClick={(e) => setUi({ popup: { kind: 'linkType', top: topOf(e) } })}>+</button></h2>
@@ -94,7 +99,7 @@ export function Questions({ snap }: { snap: Snapshot }) {
       )}
       <button className="questions-button" aria-expanded={open} onClick={() => setUi({ popup: open ? null : { kind: 'questions' } })}>
         <svg viewBox="-12 -13 24 26" aria-hidden><StickerIcon kind="question" /></svg>
-        Questions <span>{unchecked.length} open</span>
+        <b>Questions</b> <span>{unchecked.length} open</span>
       </button>
     </div>
   )
