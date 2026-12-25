@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { MapDoc } from '../model/mapDoc'
 import { fitMap, zoomBy } from './Board'
 import { duplicateSelection } from './clipboard'
+import { formatKey } from './Overlay'
 import { clearFilters, NO_GESTURE, select, setUi, ui, type Tool } from './store'
 
 const TOOLS: Record<string, Tool> = { v: 'select', h: 'hand', r: 'rectangle', t: 'thought', l: 'link', q: 'question', s: 'star' }
@@ -26,6 +27,9 @@ export function useShortcuts(map: MapDoc) {
           e.preventDefault()
           const { nodes, links } = map.getSnapshot()
           select([...nodes.keys(), ...links.keys()])
+        } else if ('biu'.includes(key)) {
+          const { nodes } = map.getSnapshot()
+          formatKey(map, [...s.selection].map((id) => nodes.get(id)).filter((n) => !!n), e)
         } else if (key === 'd') {
           e.preventDefault()
           if (!busy) duplicateSelection(map)

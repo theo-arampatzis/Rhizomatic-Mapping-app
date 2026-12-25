@@ -94,7 +94,7 @@ export function Questions({ snap }: { snap: Snapshot }) {
         <div className="panel">
           {!questions.length && <p>No questions yet. Drag the question mark onto an item or a link to add one.</p>}
           {unchecked.length > 0 && <h3>Open</h3>}{unchecked.map(row)}
-          {checked.length > 0 && <h3>Checked</h3>}<div className="done">{checked.map(row)}</div>
+          {checked.length > 0 && <h3>Answered</h3>}<div className="done">{checked.map(row)}</div>
         </div>
       )}
       <button className="questions-button" aria-expanded={open} onClick={() => setUi({ popup: open ? null : { kind: 'questions' } })}>

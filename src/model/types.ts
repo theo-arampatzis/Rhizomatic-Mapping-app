@@ -35,6 +35,11 @@ export interface NodeData {
   h?: number
   /** Absent = the standard size. */
   fontSize?: number
+  /** Formatting of the whole text. `italic` absent = as usual for the type: thoughts are italic. */
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  strike?: boolean
   /** Images only: key in the asset store, and the visible part. */
   assetId?: string
   crop?: Crop
@@ -75,6 +80,8 @@ export interface LinkData {
   typeId?: string
   /** Swaps the type's arrowheads. */
   reversed?: boolean
+  /** A thickness for this link only. Absent = its type's. */
+  width?: number
   label?: string
   z: number
 }

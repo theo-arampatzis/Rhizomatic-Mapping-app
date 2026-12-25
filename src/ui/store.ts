@@ -21,10 +21,10 @@ export type Popup =
   /** The small card beside an Analysis marker on the map. */
   | { kind: 'card'; placementId: string }
   | { kind: 'questions' }
-  | { kind: 'shortcuts' }
+  | { kind: 'icon' }
 
 /** Something being dragged out of the toolbar or legend. */
-export interface Ghost { kind: 'rectangle' | 'thought' | Sticker['kind'] | 'category' | 'mark'; x: number; y: number; name?: string; color?: string
+export interface Ghost { kind: 'rectangle' | 'thought' | Sticker['kind'] | 'category' | 'item' | 'mark'; x: number; y: number; name?: string; color?: string
   mark?: { kind: PanelKind; symbol: string; color: string } }
 
 export type Tool = 'select' | 'hand' | 'rectangle' | 'thought' | 'link' | 'question' | 'star'
@@ -133,7 +133,7 @@ export function visiblePanels(snap: Snapshot, chosen: readonly string[] | null):
 
 export function openPanel(map: MapDoc, id: string) {
   const { panels } = map.getSnapshot()
-  const others = visiblePanels(map.getSnapshot(), ui().openPanels).filter((p) => p !== id && panels.has(p))
+  const others = visiblePanels(map.getSnapshot(), ui().openPanels).filter((p) => p !== id && panels.has(p) && !ui().floating[p])
   setUi({ openPanels: [id, ...others].slice(0, 2) })
 }
 
@@ -150,11 +150,14 @@ export function setFloating(id: string, change: Partial<Floating> | null) {
   setUi({ floating: { ...others, [id]: { ...(now ?? { x: 0, y: 0, minimized: false }), ...change, z } } })
 }
 
-/** Put a panel back in the right column, open. */
+/** Put a panel back in the right column, open or minimized as it was. */
 export function dockPanel(map: MapDoc, id: string) {
+  const { floating, openPanels } = ui()
+  const minimized = floating[id]?.minimized
   setFloating(id, null)
   setUi({ paneOpen: true })
-  openPanel(map, id)
+  if (minimized) setUi({ openPanels: visiblePanels(map.getSnapshot(), openPanels).filter((p) => p !== id) })
+  else openPanel(map, id)
 }
 
 const personalKey = (mapId: string) => `rm-view-${mapId}`

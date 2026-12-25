@@ -20,7 +20,7 @@ import { World } from './World'
 
 type Gesture =
   | { kind: 'pan'; last: Point }
-  | { kind: 'press'; start: Point; id: string; wasSelected: boolean; additive: boolean }
+  | { kind: 'press'; start: Point; id: string; wasSelected: boolean; additive: boolean; web: boolean }
   | { kind: 'move'; start: Point }
   | { kind: 'marquee'; start: Point; base: ReadonlySet<string> }
   | { kind: 'link' }
@@ -153,9 +153,13 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       setUi({ editing: null })
     }
     if (e.button !== 0 && e.button !== 1) return
-    e.preventDefault()
-    board.current!.focus({ preventScroll: true })
-    board.current!.setPointerCapture(e.pointerId)
+    // A press on a web address may become a click, which the browser must see to open the page.
+    const web = e.button === 0 && s.tool === 'select' && !s.spaceHeld && !e.shiftKey && !!target.closest('[data-web]')
+    if (!web) {
+      e.preventDefault()
+      board.current!.focus({ preventScroll: true })
+      board.current!.setPointerCapture(e.pointerId)
+    }
 
     if (e.button === 1 || s.tool === 'hand' || s.spaceHeld) {
       gesture.current = { kind: 'pan', last: p }
@@ -220,7 +224,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
     const id = sticker?.id ?? nodeAt(snap, w)?.id ?? target.closest('[data-link]')?.getAttribute('data-link')
     if (id) {
       const wasSelected = s.selection.has(id)
-      gesture.current = { kind: 'press', start: p, id, wasSelected, additive: e.shiftKey }
+      gesture.current = { kind: 'press', start: p, id, wasSelected, additive: e.shiftKey, web }
       if (!wasSelected) select(e.shiftKey ? [...s.selection, id] : [id])
     } else {
       const base = e.shiftKey ? s.selection : new Set<string>()
@@ -277,6 +281,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       }
       const ids = new Set([...selection].filter((id) => snap.nodes.has(id)))
       if (!snap.nodes.has(g.id) || !ids.size) return
+      if (g.web) board.current!.setPointerCapture(e.pointerId)
       gesture.current = { kind: 'move', start: g.start }
       setUi({ drag: { ids, dx: (p.x - g.start.x) / view.zoom, dy: (p.y - g.start.y) / view.zoom } })
     } else if (g.kind === 'move') {
@@ -335,6 +340,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       if (g.additive && g.wasSelected) select([...selection].filter((id) => id !== g.id))
       else if (!g.additive) {
         select([g.id])
+        if (g.web) return
         if (snap.nodes.has(g.id)) clickTimer.current = setTimeout(() => setFilters({ node: g.id }), DOUBLE_CLICK_WAIT)
         else if (snap.links.has(g.id)) setUi({ popup: { kind: 'link', id: g.id } })
         else if (snap.stickers.get(g.id)?.kind === 'question') setUi({ popup: { kind: 'note', id: g.id } })
@@ -395,6 +401,7 @@ export function Board({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         if (!ui().selection.has(n.id)) select([n.id])
         setUi({ popup: { kind: 'menu', at: p } })
       }}
+      onDragStart={(e) => e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()

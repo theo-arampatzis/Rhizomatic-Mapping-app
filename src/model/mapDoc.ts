@@ -8,6 +8,8 @@ export const SCHEMA_VERSION = 1
 
 export interface Snapshot {
   name: string
+  /** An emoji, or empty for the standard icon. */
+  icon: string
   nodes: ReadonlyMap<string, NodeData>
   links: ReadonlyMap<string, LinkData>
   categories: ReadonlyMap<string, Category>
@@ -21,7 +23,7 @@ export interface Snapshot {
   placements: ReadonlyMap<string, Placement>
 }
 
-type Collection = Exclude<keyof Snapshot, 'name'>
+type Collection = Exclude<keyof Snapshot, 'name' | 'icon'>
 const COLLECTIONS: Collection[] = [
   'nodes', 'links', 'categories', 'linkTypes', 'stickers', 'panels', 'examples', 'files', 'markers', 'propositions', 'placements',
 ]
@@ -61,7 +63,7 @@ export class MapDoc {
   private readonly meta: Y.Map<unknown>
   private readonly undoManager: Y.UndoManager
   private listeners = new Set<() => void>()
-  private snap = { name: '', ...Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])) } as unknown as Snapshot
+  private snap = { name: '', icon: '', ...Object.fromEntries(COLLECTIONS.map((c) => [c, new Map()])) } as unknown as Snapshot
 
   constructor(doc = new Y.Doc()) {
     this.doc = doc
@@ -82,8 +84,8 @@ export class MapDoc {
         this.publish({ [c]: items })
       })
     }
-    this.snap = { ...this.snap, name: this.readName() }
-    this.meta.observe(() => this.publish({ name: this.readName() }))
+    this.snap = { ...this.snap, ...this.readMeta() }
+    this.meta.observe(() => this.publish(this.readMeta()))
     this.undoManager.on('stack-item-added', () => this.emit())
     this.undoManager.on('stack-item-popped', () => this.emit())
   }
@@ -112,6 +114,8 @@ export class MapDoc {
     }, LOCAL)
   }
 
+  setIcon(icon: string) { this.doc.transact(() => this.meta.set('icon', icon), LOCAL) }
+
   addNode(init: { type: NodeType; x: number; y: number; text?: string; assetId?: string; w?: number; h?: number }): string {
     const id = newId()
     this.act(() => this.data.nodes.set(id, toYMap({ text: '', ...init, z: this.nextZ() })))
@@ -125,7 +129,8 @@ export class MapDoc {
     return id
   }
 
-  setLinkType(id: string, typeId: string | null) { this.patch('links', id, { typeId: typeId ?? undefined }) }
+  setLinkType(id: string, typeId: string | null) { this.patch('links', id, { typeId: typeId ?? undefined, width: undefined }) }
+  setLinkWidth(id: string, width: number | undefined) { this.patch('links', id, { width }) }
   setLinkLabel(id: string, label: string, merge: boolean) { this.patch('links', id, { label: label || undefined }, merge) }
   reverseLink(id: string) { this.patch('links', id, { reversed: this.snap.links.get(id)?.reversed ? undefined : true }) }
 
@@ -155,6 +160,10 @@ export class MapDoc {
   resizeNode(id: string, to: { x: number; y: number; w?: number; h?: number }, merge: boolean) { this.patch('nodes', id, { w: undefined, h: undefined, ...to }, merge) }
 
   cropImage(id: string, to: { x: number; y: number; w: number; h: number; crop?: Crop }) { this.patch('nodes', id, { crop: undefined, ...to }) }
+
+  setFormat(ids: string[], key: 'bold' | 'italic' | 'underline' | 'strike', on: boolean) {
+    this.act(() => { for (const id of ids) this.data.nodes.get(id)?.set(key, on) })
+  }
 
   setFontSizes(sizes: ReadonlyMap<string, number>) {
     this.act(() => { for (const [id, size] of sizes) this.data.nodes.get(id)?.set('fontSize', size) })
@@ -305,6 +314,7 @@ export class MapDoc {
     return this.add('examples', { panelId, name: '', symbol: Array.from(SYMBOLS).find((c) => !used.has(c)) ?? '•' })
   }
   updateExample(id: string, change: Partial<Pick<Example, 'name' | 'symbol'>>, merge = false) { this.patch('examples', id, change, merge) }
+  renameFile(id: string, name: string) { this.patch('files', id, { name }) }
   addFile(exampleId: string, init: Pick<ExampleFile, 'name' | 'assetId' | 'mime' | 'url'>): string { return this.add('files', { exampleId, ...init }) }
 
   /** A new marker gets the number after the highest. Gaps left by deleted markers stay. */
@@ -451,7 +461,7 @@ export class MapDoc {
     return z + 1
   }
 
-  private readName = () => (this.meta.get('name') as string | undefined) ?? ''
+  private readMeta = () => ({ name: String(this.meta.get('name') ?? ''), icon: String(this.meta.get('icon') ?? '') })
 
   private publish(part: Partial<Snapshot>) {
     this.snap = { ...this.snap, ...part }

@@ -1,37 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
-import { recentMaps, type SaveState } from '../model/storage'
+import type { SaveState } from '../model/storage'
+import { IconPicker } from './MapIcon'
+import { EyeIcon } from './marks'
 import { QueryButtons } from './Queries'
 import { Search } from './Search'
 import { setUi, useUi } from './store'
 
-const SHORTCUTS: [string, string][] = [
-  ['Edit text', 'Double-click'], ['Categories and more', 'Right-click'], ['Select several', 'Shift + click'],
-  ['Move around', 'Space + drag'], ['Show whole map', '1'], ['Search', 'Ctrl F'], ['Delete', 'Del'], ['Duplicate', 'Ctrl D'], ['Copy', 'Ctrl C'], ['Paste', 'Ctrl V'], ['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'],
-  ['Rectangle', 'R'], ['Thought', 'T'], ['Link', 'L'], ['Question', 'Q'], ['Star', 'S'],
-]
-const isMac = /Mac/.test(navigator.platform)
-
-interface Props { map: MapDoc; mapId: string; snap: Snapshot; saveState: SaveState; onOpen: (id: string) => void; onNew: () => void; onTestMap: () => void }
-
-export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }: Props) {
-  const [open, setOpen] = useState(false)
-  const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menu.current?.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', close, true)
-    window.addEventListener('keydown', close)
-    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', close) }
-  }, [open])
-  const others = open ? recentMaps().filter((m) => m.id !== mapId).slice(0, 8) : []
-  const pick = (fn: () => void) => () => { setOpen(false); fn() }
-
+export function TopBar({ map, snap, saveState, onHome }: { map: MapDoc; snap: Snapshot; saveState: SaveState; onHome: () => void }) {
   return (
     <header className="topbar">
-      <svg className="logo" viewBox="0 0 28 28" aria-hidden><path d="M6 7 22 8 14 21Z" /><circle cx="6" cy="7" r="3.6" /><circle cx="22" cy="8" r="3.6" /><circle cx="14" cy="21" r="3.6" /></svg>
+      <button className="icon-button" aria-label="Home" title="All maps" onClick={onHome}>
+        <svg className="icon" viewBox="0 0 20 20" aria-hidden><path d="M3 9.3 10 3.4l7 5.9M5 8v8.5h10V8M8.3 16.5v-4.7h3.4v4.7" /></svg>
+      </button>
+      <IconPicker map={map} icon={snap.icon} />
       <div className="title">
         <input aria-label="Map name" value={snap.name} placeholder="Untitled map" maxLength={80} spellCheck={false}
           onChange={(e) => map.setName(e.target.value)}
@@ -43,18 +25,6 @@ export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }
       <Search snap={snap} />
       <QueryButtons />
       <PanelsButton />
-      <Shortcuts />
-      <div className="menu" ref={menu}>
-        <button aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>Maps</button>
-        {open && (
-          <div role="menu" className="menu-list">
-            <button role="menuitem" onClick={pick(onNew)}>New map</button>
-            <button role="menuitem" onClick={pick(onTestMap)}>600-node test map</button>
-            {others.length > 0 && <hr />}
-            {others.map((m) => <button role="menuitem" key={m.id} onClick={pick(() => onOpen(m.id))}>{m.name || 'Untitled map'}</button>)}
-          </div>
-        )}
-      </div>
       <UndoButtons map={map} />
     </header>
   )
@@ -63,22 +33,8 @@ export function TopBar({ map, mapId, snap, saveState, onOpen, onNew, onTestMap }
 function PanelsButton() {
   const open = useUi((s) => s.paneOpen)
   return (
-    <div className="menu">
-      <button aria-pressed={open} title={open ? 'Hide the panels on the right' : 'Show the panels on the right'} onClick={() => setUi({ paneOpen: !open, popup: null })}>Panels</button>
-    </div>
-  )
-}
-
-function Shortcuts() {
-  const open = useUi((s) => s.popup?.kind === 'shortcuts')
-  return (
-    <div className="menu" data-popup>
-      <button aria-expanded={open} onClick={() => setUi({ popup: open ? null : { kind: 'shortcuts' } })}>Shortcuts</button>
-      {open && (
-        <dl className="menu-list shortcuts">
-          {SHORTCUTS.map(([what, keys]) => <div key={what}><dt>{what}</dt><dd>{isMac ? keys.replace('Ctrl', '⌘') : keys}</dd></div>)}
-        </dl>
-      )}
+    <div className="menu panels-button">
+      <button aria-pressed={open} title={open ? 'Hide the panels on the right' : 'Show the panels on the right'} onClick={() => setUi({ paneOpen: !open, popup: null })}>Panels <EyeIcon off={!open} /></button>
     </div>
   )
 }

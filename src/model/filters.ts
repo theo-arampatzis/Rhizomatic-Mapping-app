@@ -1,7 +1,7 @@
 import type { Snapshot } from './mapDoc'
-import { floatingIslands, halfIslands, leastMapped, mostConnected } from './queries'
+import { floatingIslands, halfIslands, leastConnected, leastMapped, mostConnected, mostMapped } from './queries'
 
-export type QueryKind = 'mostConnected' | 'floatingIslands' | 'halfIslands' | 'leastMapped'
+export type QueryKind = 'mostConnected' | 'leastConnected' | 'floatingIslands' | 'halfIslands' | 'leastMapped' | 'mostMapped'
 
 /** Links without a type, and nodes without a category, can be filtered too, under this id. */
 export const UNTYPED_ID = 'untyped'
@@ -12,7 +12,7 @@ export interface Filters {
   linkTypes: readonly string[]
   /** Show this node and its neighbours. */
   node: string | null
-  /** `category` looks at one row of the "least mapped" results. */
+  /** `category` looks at one row of the "least mapped" or "most mapped" results. */
   query: { kind: QueryKind; category?: string } | null
   /** Items tagged with this example, or carrying this numbered marker. */
   example: string | null
@@ -88,9 +88,11 @@ export function queryNodes(snap: Snapshot, query: NonNullable<Filters['query']>)
     case 'mostConnected': return new Set(mostConnected(snap).map((r) => r.node.id))
     case 'floatingIslands': return new Set(floatingIslands(snap).map((n) => n.id))
     case 'halfIslands': return new Set(halfIslands(snap).map((n) => n.id))
-    case 'leastMapped': {
+    case 'leastConnected': return new Set(leastConnected(snap).map((r) => r.node.id))
+    case 'leastMapped':
+    case 'mostMapped': {
       const one = query.category && snap.categories.has(query.category) ? [query.category] : null
-      return withCategory(snap, new Set(one ?? leastMapped(snap).filter((r) => r.low).map((r) => r.category.id)))
+      return withCategory(snap, new Set(one ?? (query.kind === 'leastMapped' ? leastMapped(snap).filter((r) => r.low) : mostMapped(snap).filter((r) => r.top)).map((r) => r.category.id)))
     }
   }
 }

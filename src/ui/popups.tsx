@@ -4,9 +4,9 @@ import { routeAll, stickerPoint } from '../geometry/routing'
 import { LIGHT } from '../model/palette'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import type { Point, Sticker } from '../model/types'
-import { LinkTypeForm } from './forms'
+import { LinkTypeForm, WIDTHS } from './forms'
 import { cardPoint, ExampleCard } from './Panels'
-import { arrowEnds, LinkSample, UNTYPED } from './linkStyle'
+import { arrowEnds, LinkSample, lookOf, UNTYPED } from './linkStyle'
 import { CheckIcon, TrashIcon } from './icons'
 import { setUi, useUi, type Popup } from './store'
 
@@ -66,6 +66,14 @@ function LinkDialog({ map, snap, popup, toScreen }: { map: MapDoc; snap: Snapsho
           <input aria-label="Link label" placeholder="Label on the line" maxLength={60} autoFocus={popup.editLabel} value={link.label ?? ''}
             onChange={(e) => { map.setLinkLabel(link.id, e.target.value, merge.current); merge.current = true }}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') setUi({ popup: null }) }} />
+          <div className="choices" role="radiogroup" aria-label="Thickness of this link">
+            {WIDTHS.map(([width, name]) => (
+              <button key={width} role="radio" aria-checked={lookOf(link, type).width === width} aria-label={name} title={`${name}, for this link only`}
+                onClick={() => map.setLinkWidth(link.id, width === (type ?? UNTYPED).width ? undefined : width)}>
+                <LinkSample look={{ ...(type ?? UNTYPED), arrows: 'none', width }} />
+              </button>
+            ))}
+          </div>
           <div className="actions">
             {ends.start !== ends.end && <button className="quiet" onClick={() => map.reverseLink(link.id)}>Reverse arrow</button>}
             <button className="quiet danger" onClick={() => { map.remove([link.id]); setUi({ popup: null, selection: new Set() }) }}>Delete</button>
@@ -87,13 +95,16 @@ function Note({ map, sticker, at, focus }: { map: MapDoc; sticker: Sticker; at: 
   useEffect(() => { if (focus && !sticker.text) area.current?.focus() }, [focus])
   return (
     <Floating at={at} className="note">
-      <textarea ref={area} aria-label="Question" placeholder="Write a question to check…" maxLength={500} rows={1} value={sticker.text ?? ''}
+      <textarea ref={area} aria-label="Question" placeholder="Write a question…" maxLength={500} rows={1} value={sticker.text ?? ''}
         onChange={(e) => { map.setQuestion(sticker.id, e.target.value, merge.current); merge.current = true }}
         onBlur={() => { merge.current = false }}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.currentTarget.blur(); setUi({ popup: null }) } }} />
+        title="Enter saves. Shift + Enter starts a new line."
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); e.currentTarget.blur(); setUi({ popup: null }) }
+        }} />
       <div className="note-actions">
-        <button aria-label={sticker.checked ? 'Reopen' : 'Mark checked'} title={sticker.checked ? 'Checked. Click to reopen.' : 'Mark checked'} aria-pressed={!!sticker.checked}
-          onClick={() => map.setChecked(sticker.id, !sticker.checked)}><CheckIcon /></button>
+        <button className="answered" aria-label={sticker.checked ? 'Reopen' : 'Mark answered'} title={sticker.checked ? 'Answered. Click to reopen.' : 'Mark as answered'} aria-pressed={!!sticker.checked}
+          onClick={() => map.setChecked(sticker.id, !sticker.checked)}>answered <CheckIcon /></button>
         <button aria-label="Delete" title="Delete" onClick={() => { map.remove([sticker.id]); setUi({ popup: null, selection: new Set() }) }}><TrashIcon /></button>
       </div>
     </Floating>

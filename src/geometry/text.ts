@@ -1,3 +1,4 @@
+import { webAddress } from '../model/address'
 import { LIGHT } from '../model/palette'
 import type { Box, Category, Crop, NodeData, Point } from '../model/types'
 
@@ -20,8 +21,8 @@ type Categories = ReadonlyMap<string, Category>
 let ctx: CanvasRenderingContext2D | null | undefined
 const widths = new Map<string, number>()
 
-export function textWidth(text: string, size: number, italic: boolean): number {
-  const font = `${italic ? 'italic ' : ''}400 ${size}px ${FONT_FAMILY}`
+export function textWidth(text: string, size: number, italic: boolean, bold = false): number {
+  const font = `${italic ? 'italic ' : ''}${bold ? 700 : 400} ${size}px ${FONT_FAMILY}`
   const key = font + text
   let w = widths.get(key)
   if (w === undefined) {
@@ -63,9 +64,45 @@ export function wrap(text: string, max: number, width: Measure): string[] {
 /** A category band: a chip inside the node's frame, positioned from the frame's corner. */
 export interface Chip { id: string; name: string; color: string; x: number; y: number; w: number }
 
+export interface TextPart { text: string; href?: string }
+
+/** Find web addresses, also where wrapping has split one over several lines. */
+export function linkedParts(text: string, lines: string[]): Map<number, TextPart[]> {
+  const out = new Map<number, TextPart[]>()
+  const found = [...text.matchAll(/(?:https?:\/\/|www\.)[^\s<>"]+/gi)].flatMap((m) => {
+    // Punctuation after an address belongs to the sentence.
+    const address = m[0].replace(/[.,;:!?'’”)\]]+$/, '')
+    const href = webAddress(address)
+    return href ? [{ start: m.index, end: m.index + address.length, href }] : []
+  })
+  if (!found.length) return out
+  let at = 0
+  lines.forEach((line, i) => {
+    const start = Math.max(at, text.indexOf(line, at)), end = start + line.length
+    at = end
+    const parts: TextPart[] = []
+    let done = start
+    for (const f of found) {
+      const from = Math.max(f.start, start), to = Math.min(f.end, end)
+      if (from >= to) continue
+      if (from > done) parts.push({ text: text.slice(done, from) })
+      parts.push({ text: text.slice(from, to), href: f.href })
+      done = to
+    }
+    if (!parts.length) return
+    if (done < end) parts.push({ text: text.slice(done, end) })
+    out.set(i, parts)
+  })
+  return out
+}
+
+export const isItalic = (n: NodeData) => n.italic ?? n.type === 'thought'
+
 export interface NodeLayout {
   box: Box
   lines: string[]
+  /** For lines containing a web address: their parts, with where each leads. */
+  linked: Map<number, TextPart[]>
   fontSize: number
   lineHeight: number
   /** Where the text starts, from the box's top, and the space kept free on each side of it. */
@@ -127,7 +164,7 @@ const widest = (values: number[]) => Math.ceil(Math.max(0, ...values))
 /** From top to bottom: picture, text, categories. */
 function layoutImage(node: NodeData, categories: Categories): NodeLayout {
   const fontSize = node.fontSize ?? FONT_SIZE, line = lineHeight(fontSize)
-  const width: Measure = (t) => textWidth(t, fontSize, false)
+  const width: Measure = (t) => textWidth(t, fontSize, isItalic(node), node.bold)
   const imageW = node.w ?? 160, imageH = node.h ?? 100
   const room = Math.max(120, imageW - 4)
   const lines = node.text ? wrap(node.text, room, width) : []
@@ -137,13 +174,13 @@ function layoutImage(node: NodeData, categories: Categories): NodeLayout {
   const chipTop = contentEnd + (lines.length ? 5 : 7)
   const w = Math.max(imageW, widest(lines.map(width)) + 8, widest(rows.map((r) => r.w)) + 6) + IMAGE_PADDING * 2
   const h = rows.length ? chipTop + heightOf(rows) + 7 : contentEnd + (lines.length ? 7 : IMAGE_PADDING)
-  return { ...finish(node, w, h, 0, rows, chipTop), lines, fontSize, lineHeight: line, textTop, side: (w - room) / 2 }
+  return { ...finish(node, w, h, 0, rows, chipTop), lines, linked: linkedParts(node.text, lines), fontSize, lineHeight: line, textTop, side: (w - room) / 2 }
 }
 
 function layoutText(node: NodeData, categories: Categories): NodeLayout {
   const thought = node.type === 'thought'
   const fontSize = node.fontSize ?? FONT_SIZE, line = lineHeight(fontSize)
-  const width: Measure = (t) => textWidth(t, fontSize, thought)
+  const width: Measure = (t) => textWidth(t, fontSize, isItalic(node), node.bold)
   const tagged = node.categories.some((c) => categories.has(c))
   const pad = tagged ? (thought ? 15 : 12) : thought ? 17 : 16
   const base = thought ? 28 : tagged ? 16 : 20
@@ -168,7 +205,7 @@ function layoutText(node: NodeData, categories: Categories): NodeLayout {
   const content = Math.max(widest(lines.map(width)), widest(rows.map((row) => row.w)))
   const w = node.w ? Math.max(node.w, content + 16) : Math.max(thought ? 130 : 120, content + side * 2)
   const spare = (h - contentH) / 2
-  return { ...finish(node, w, h, r, rows, chipTop + spare), lines, fontSize, lineHeight: line, textTop: pad + spare, side: node.w ? (w - room) / 2 : side }
+  return { ...finish(node, w, h, r, rows, chipTop + spare), lines, linked: linkedParts(node.text, lines), fontSize, lineHeight: line, textTop: pad + spare, side: node.w ? (w - room) / 2 : side }
 }
 
 export type Corner = 'nw' | 'ne' | 'sw' | 'se'

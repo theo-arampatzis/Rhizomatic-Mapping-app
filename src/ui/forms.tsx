@@ -67,7 +67,7 @@ export function CategoryForm({ map, snap, id, applyTo }: { map: MapDoc; snap: Sn
   )
 }
 
-const WIDTHS: [number, string][] = [[1.5, 'Thin'], [2.5, 'Medium'], [4, 'Thick']]
+export const WIDTHS: [number, string][] = [[1.5, 'Thin'], [2.5, 'Medium'], [4, 'Thick']]
 const STYLES: [LineStyle, string][] = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
 const ARROWS: [Arrows, string][] = [['none', 'No arrowheads'], ['forward', 'Arrowhead at the end'], ['backward', 'Arrowhead at the start'], ['both', 'Arrowheads at both ends']]
 

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { attachAt, boxOf, markPoint, nodeAt, routeAll } from '../geometry/routing'
 import { nodeFill } from '../geometry/text'
 import { curvePoint } from '../geometry/links'
@@ -7,7 +7,7 @@ import { panelsInOrder, type MapDoc, type Snapshot } from '../model/mapDoc'
 import { DARK, LIGHT, TINT } from '../model/palette'
 import type { Endpoint, Example, ExampleFile, Marker, NodeData, Panel, PanelKind, Placement, Point, Proposition } from '../model/types'
 import { dragOut, swallowClick } from './dragOut'
-import { DockIcon, FloatIcon, TrashIcon } from './icons'
+import { DockIcon, FloatIcon, LinkIcon, TrashIcon } from './icons'
 import { EyeIcon, MarkSvg, PanelIcon } from './marks'
 import { EraseForm, ExampleForm, freeColors, MarkerForm, PanelForm } from './panelForms'
 import { dockPanel, jumpTo, setFloating, setUi, toggleHidden, toggleOwner, togglePanel, ui, useUi, visiblePanels, type Beside, type Floating } from './store'
@@ -72,6 +72,13 @@ function NodePicture({ node, alt }: { node: NodeData; alt: string }) {
   )
 }
 
+/** The page an example links to, when that is all it has besides its name. */
+const onlyLink = (files: ExampleFile[], pictures: ReadonlySet<string>) =>
+  (files.length === 1 && files[0].url && !pictures.has(files[0].id) ? webAddress(files[0].url) : null)
+const ViewLink = ({ address }: { address: string }) => (
+  <a className="more" href={address} target="_blank" rel="noopener noreferrer" title={address}>View link <LinkIcon /></a>
+)
+
 function ExampleRow({ map, snap, panel, example }: { map: MapDoc; snap: Snapshot; panel: Panel; example: Example }) {
   const active = useUi((s) => s.filters.example === example.id)
   const hidden = useUi((s) => s.hidden.has(example.id))
@@ -79,6 +86,7 @@ function ExampleRow({ map, snap, panel, example }: { map: MapDoc; snap: Snapshot
   const { pictures } = usePictures(files)
   const image = files.find((f) => pictures.has(f.id))
   const name = exampleName(snap, example)
+  const link = onlyLink(files, pictures)
   const view = () => setUi({ viewer: { exampleId: example.id, fileId: (image ?? files[0]).id }, popup: null })
   return (
     <div className={`example${active ? ' on' : ''}${hidden ? ' off' : ''}`}>
@@ -88,7 +96,7 @@ function ExampleRow({ map, snap, panel, example }: { map: MapDoc; snap: Snapshot
       </span>
       <span className="what">
         <button className="name" aria-pressed={active} title="Highlight its items" onClick={() => toggleOwner('example', example.id)}>{name}</button>
-        {files.length > (image ? 1 : 0) && <button className="more" onClick={view}>{files.length > 1 ? `${files.length} files` : files[0].url ? 'Open link' : 'Open file'}</button>}
+        {link ? <ViewLink address={link} /> : files.length > (image ? 1 : 0) && <button className="more" onClick={view}>{files.length > 1 ? `${files.length} files` : 'Open file'}</button>}
       </span>
       <button className="edit" aria-label={`Edit ${name}`} onClick={(e) => setUi({ popup: { kind: 'example', id: example.id, beside: besideOf(e) } })}>Edit</button>
       <Eye id={example.id} name={name} />
@@ -96,7 +104,7 @@ function ExampleRow({ map, snap, panel, example }: { map: MapDoc; snap: Snapshot
   )
 }
 
-function Item({ map, snap, placement, onSort, className }: { map: MapDoc; snap: Snapshot; placement: Placement; onSort: (e: React.PointerEvent) => void; className: string }) {
+function Item({ map, snap, placement, onSort, className }: { map: MapDoc; snap: Snapshot; placement: Placement; onSort: (ghost: { name: string; color: string }) => (e: React.PointerEvent) => void; className: string }) {
   const { on } = placement
   const name = itemName(snap, on)
   const node = on.kind === 'node' ? snap.nodes.get(on.id) : undefined
@@ -110,7 +118,7 @@ function Item({ map, snap, placement, onSort, className }: { map: MapDoc; snap: 
     setUi({ selection: new Set([on.id]) })
   }
   return (
-    <span className={`item${on.kind === 'link' ? ' is-link' : ''}${node?.type === 'thought' ? ' is-thought' : ''}${className}`} data-sort={placement.id} onPointerDown={onSort} style={{ background: fill ?? '#fff' }}>
+    <span className={`item${on.kind === 'link' ? ' is-link' : ''}${node?.type === 'thought' ? ' is-thought' : ''}${className}`} data-sort={placement.id} onPointerDown={onSort({ name, color: fill ?? '#fff' })} style={{ background: fill ?? '#fff' }}>
       <button className="item-name" title={`${name}\nClick to go there, drag to reorder`} onClick={jump}>
         {node?.type === 'image' ? <NodePicture node={node} alt={name} /> : name}
       </button>
@@ -133,7 +141,7 @@ function PropositionField({ map, proposition, alone }: { map: MapDoc; propositio
   }, [proposition.text])
   return (
     <div className={proposition.text ? 'proposition' : 'proposition blank'}>
-      <textarea ref={area} rows={1} aria-label="Proposition" data-proposition={proposition.id} placeholder="Write a proposition…" maxLength={2000} value={proposition.text}
+      <textarea ref={area} rows={1} aria-label="Idea" data-proposition={proposition.id} placeholder="Write your new idea…" maxLength={2000} value={proposition.text}
         onChange={(e) => { map.setProposition(proposition.id, e.target.value, merge.current); merge.current = true }}
         title="Enter saves. Shift + Enter starts a new line."
         onKeyDown={(e) => {
@@ -144,7 +152,7 @@ function PropositionField({ map, proposition, alone }: { map: MapDoc; propositio
           // An alternative left empty was not wanted after all.
           if (!alone && !proposition.text.trim()) map.remove([proposition.id])
         }} />
-      {proposition.text && <button aria-label="Delete this proposition" title="Delete" onClick={() => map.remove([proposition.id])}>×</button>}
+      {proposition.text && <button aria-label="Delete this idea" title="Delete" onClick={() => map.remove([proposition.id])}>×</button>}
     </div>
   )
 }
@@ -169,17 +177,19 @@ function Group({ map, snap, panel, marker, className, onSort }: {
           onPointerDown={dragMark(map, panel, marker.id, String(marker.number))} onClick={() => toggleOwner('marker', marker.id)}>
           <MarkSvg kind="ideation" symbol={String(marker.number)} color={DARK[panel.color]} />
         </button>
-        <div className={`items${items.atEnd ? ' insert-end' : ''}`} ref={items.container}>
-          {placements.map((p) => <Item key={p.id} map={map} snap={snap} placement={p} onSort={items.start(p.id)} className={items.classOf(p.id)} />)}
-          {!placements.length && <span className="hint">Drag {marker.number} onto items on the map</span>}
-        </div>
+        {placements.length ? <span className="space" /> : <span className="hint">Drag {marker.number} onto items</span>}
         <button className="edit" aria-label={`Edit marker ${marker.number}`} onClick={(e) => setUi({ popup: { kind: 'marker', id: marker.id, beside: besideOf(e) } })}>Edit</button>
         <Eye id={marker.id} name={`marker ${marker.number}`} />
       </div>
+      {placements.length > 0 && (
+        <div className={`items${items.atEnd ? ' insert-end' : ''}`} ref={items.container}>
+          {placements.map((p) => <Item key={p.id} map={map} snap={snap} placement={p} onSort={(ghost) => items.start(p.id, ghost)} className={items.classOf(p.id)} />)}
+        </div>
+      )}
       {propositions.map((p) => <PropositionField key={p.id} map={map} proposition={p} alone={propositions.length === 1} />)}
       <div className="group-actions">
-        <button onClick={add}>+ Proposition</button>
-        <button disabled title="Planned for a later phase">Suggest wording <small>later</small></button>
+        <button onClick={add}>+ Idea</button>
+        <button disabled title="Planned for a later phase">Suggest an idea <small>later</small></button>
       </div>
     </div>
   )
@@ -187,17 +197,19 @@ function Group({ map, snap, panel, marker, className, onSort }: {
 
 function PanelCard({ map, snap, panel, open, floating, className = '', onGrab }: {
   map: MapDoc; snap: Snapshot; panel: Panel; open: boolean; floating?: Floating; className?: string
-  /** Dragging the header reorders a panel in the column, and moves a floating one. */
+  /** Dragging the header reorders a panel, takes it out of the column, or puts it back. */
   onGrab: (e: React.PointerEvent) => void
 }) {
   const groups = useSort('column', (id, before) => map.moveMarker(id, before))
   const body = useRef<HTMLDivElement>(null)
   const examples = panel.kind === 'analysis' ? map.examplesIn(panel.id) : []
   const markers = panel.kind === 'ideation' ? map.markersIn(panel.id) : []
+  const [renaming, setRenaming] = useState(false)
+  const clicks = useRef<ReturnType<typeof setTimeout>>(undefined)
   const toggle = () => (floating ? setFloating(panel.id, { minimized: open }) : togglePanel(map, panel.id))
   const float = (e: React.MouseEvent) => {
     const r = e.currentTarget.closest('.card')!.getBoundingClientRect()
-    setFloating(panel.id, { x: Math.max(8, Math.round(r.left - 340)), y: Math.round(r.top), minimized: false })
+    setFloating(panel.id, { x: Math.max(8, Math.round(r.left - 340)), y: Math.round(r.top), minimized: !open })
     setUi({ popup: null })
   }
   return (
@@ -205,9 +217,31 @@ function PanelCard({ map, snap, panel, open, floating, className = '', onGrab }:
       data-sort={floating ? undefined : panel.id} style={floating && { '--x': `${floating.x}px`, '--y': `${floating.y}px`, zIndex: floating.z } as React.CSSProperties}
       onPointerDownCapture={floating && (() => { if (Object.values(ui().floating).some((f) => f.z > floating.z)) setFloating(panel.id, {}) })}>
       <header style={{ background: DARK[panel.color] }} onPointerDown={(e) => { if (!(e.target as Element).closest('.card-tool')) onGrab(e) }}>
-        <button className="card-title" aria-expanded={open} title={`${panel.name}\n${floating ? 'Drag to move' : 'Drag to reorder'}`} onClick={toggle}>
-          <PanelIcon kind={panel.kind} /><span><small>{panel.kind === 'analysis' ? 'ANALYSIS' : 'IDEATION'}</small><b>{panel.name}</b></span>
-        </button>
+        {renaming ? (
+          <div className="card-title" onPointerDown={(e) => e.stopPropagation()}>
+            <PanelIcon kind={panel.kind} />
+            <input autoFocus aria-label="Panel name" defaultValue={panel.name} maxLength={50} onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') e.currentTarget.value = panel.name
+                if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+              }}
+              onBlur={(e) => {
+                const name = e.target.value.trim().replace(/\s+/g, ' ')
+                if (name) map.updatePanel(panel.id, { name })
+                setRenaming(false)
+              }} />
+          </div>
+        ) : (
+          <button className="card-title" aria-expanded={open} title={`${panel.name}\n$Drag to move, double-click to rename`}
+            onClick={(e) => {
+              // Wait for a possible second click, which means renaming.
+              clearTimeout(clicks.current)
+              if (e.detail < 2) clicks.current = setTimeout(toggle, e.detail ? 230 : 0)
+            }}
+            onDoubleClick={() => setRenaming(true)}>
+            <PanelIcon kind={panel.kind} /><span><small>{panel.kind === 'analysis' ? 'ANALYSIS' : 'IDEATION'}</small><b>{panel.name}</b></span>
+          </button>
+        )}
         <button className="card-tool" aria-label={`Color and name of ${panel.name}`} title="Color and name" onClick={(e) => setUi({ popup: { kind: 'panel', panelKind: panel.kind, id: panel.id, beside: besideOf(e) } })}>
           <svg viewBox="0 0 20 20" aria-hidden><path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.7-.8 1.4-1.7-.4-1.2.3-2.2 1.5-2.2H15a2.2 2.2 0 0 0 2-2.3C16.8 6.2 13.8 3 10 3Z" /><circle cx="6.5" cy="9.5" r=".7" /><circle cx="9.2" cy="6.4" r=".7" /><circle cx="13" cy="7.5" r=".7" /></svg>
         </button>
@@ -248,7 +282,7 @@ export function Panels({ map, snap }: { map: MapDoc; snap: Snapshot }) {
   const chosen = useUi((s) => s.openPanels)
   const floating = useUi((s) => s.floating)
   const paneOpen = useUi((s) => s.paneOpen)
-  const order = useSort('column', (id, before) => map.movePanel(id, before))
+  const [drop, setDrop] = useState<{ id: string; before: string | null } | null>(null)
   const panels = panelsInOrder(snap)
   const docked = panels.filter((p) => !floating[p.id])
   const open = visiblePanels(snap, chosen)
@@ -261,21 +295,48 @@ export function Panels({ map, snap }: { map: MapDoc; snap: Snapshot }) {
         onClick={(e) => { const beside = besideOf(e); setUi({ popup: { kind: 'panel', panelKind, beside: { ...beside, top: beside.top + 40 } } }) }}>+ {name} panel</button>
     )
   }
-  const move = (id: string) => (down: React.PointerEvent) => {
+  /**
+   * Drag a panel by its header. Inside the right column it changes place; outside
+   * it floats and follows the pointer; brought back, it docks where it is dropped.
+   */
+  const grab = (id: string) => (down: React.PointerEvent) => {
     if (down.button !== 0) return
-    const r = down.currentTarget.getBoundingClientRect()
+    const card = down.currentTarget.closest('.card')!, r = card.getBoundingClientRect()
+    const grip = { x: Math.min(300, down.clientX - r.left), y: down.clientY - r.top }
+    const minimized = !card.classList.contains('open')
     let moved = false
+    /** The panel it would go before, null for the end, undefined outside the column. */
+    let before: string | null | undefined
     const onMove = (e: PointerEvent) => {
-      const dx = e.clientX - down.clientX, dy = e.clientY - down.clientY
-      if (!moved && Math.hypot(dx, dy) < 4) return
+      if (!moved && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return
       moved = true
-      setFloating(id, { x: Math.round(Math.max(0, r.left + dx)), y: Math.round(Math.max(0, r.top + dy)) })
+      const column = document.querySelector('.right')?.getBoundingClientRect()
+      const inside = !!column && e.clientX >= column.left
+      if (inside) {
+        const others = [...document.querySelectorAll<HTMLElement>('.cards > [data-sort]')].filter((el) => el.dataset.sort !== id)
+        before = others.find((el) => { const b = el.getBoundingClientRect(); return e.clientY < b.top + b.height / 2 })?.dataset.sort ?? null
+        setDrop({ id, before })
+      } else {
+        before = undefined
+        setDrop(null)
+      }
+      const floats = !!ui().floating[id]
+      if (!inside || floats) {
+        setFloating(id, { x: Math.round(Math.max(0, e.clientX - grip.x)), y: Math.round(Math.max(0, e.clientY - grip.y)), ...(floats ? {} : { minimized }) })
+      }
     }
-    const finish = () => {
+    const finish = (e: PointerEvent) => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
-      if (moved) swallowClick()
+      setDrop(null)
+      if (!moved) return
+      swallowClick()
+      if (e.type !== 'pointerup' || before === undefined) return
+      const snapNow = map.getSnapshot(), { floating: now } = ui()
+      const column = panelsInOrder(snapNow).filter((p) => !now[p.id] || p.id === id).map((p) => p.id)
+      if (now[id]) dockPanel(map, id)
+      if ((column[column.indexOf(id) + 1] ?? null) !== before) map.movePanel(id, before)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', finish)
@@ -290,13 +351,13 @@ export function Panels({ map, snap }: { map: MapDoc; snap: Snapshot }) {
       {paneOpen && (
         <aside className="right" aria-label="Panels">
           <div className="creates">{create('analysis')}{create('ideation')}</div>
-          <div className={`cards${order.atEnd ? ' insert-end' : ''}`} ref={order.container}>
-            {docked.map((p) => <PanelCard key={p.id} map={map} snap={snap} panel={p} open={open.includes(p.id)} className={order.classOf(p.id)} onGrab={order.start(p.id)} />)}
+          <div className={`cards${drop && drop.before === null ? ' insert-end' : ''}`}>
+            {docked.map((p) => <PanelCard key={p.id} map={map} snap={snap} panel={p} open={open.includes(p.id)} className={`${drop?.id === p.id ? ' sorting' : ''}${drop?.before === p.id ? ' insert-before' : ''}`} onGrab={grab(p.id)} />)}
           </div>
         </aside>
       )}
       <div className="float-layer">
-        {panels.map((p) => floating[p.id] && <PanelCard key={p.id} map={map} snap={snap} panel={p} open={!floating[p.id].minimized} floating={floating[p.id]} onGrab={move(p.id)} />)}
+        {panels.map((p) => floating[p.id] && <PanelCard key={p.id} map={map} snap={snap} panel={p} open={!floating[p.id].minimized} floating={floating[p.id]} onGrab={grab(p.id)} />)}
       </div>
       {form && popup && 'beside' in popup && (
         <SideWindow key={`${popup.kind} ${'id' in popup ? popup.id : ''}`} beside={popup.beside}>{form}</SideWindow>
@@ -333,6 +394,7 @@ export function ExampleCard({ map, snap, placementId }: { map: MapDoc; snap: Sna
   if (!example || !panel) return null
   const image = files.find((f) => pictures.has(f.id))
   const count = map.placementsOf(example.id).length
+  const link = onlyLink(files, pictures)
   const open = files.length ? () => setUi({ viewer: { exampleId: example.id, fileId: (image ?? files[0]).id }, popup: null }) : undefined
   return (
     <>
@@ -341,7 +403,7 @@ export function ExampleCard({ map, snap, placementId }: { map: MapDoc; snap: Sna
         <small>Analysis · {panel.name}</small>
         <strong>{exampleName(snap, example)}</strong>
         <span>On {count} {count === 1 ? 'item' : 'items'}</span>
-        {!image && open && <button className="more" onClick={open}>Open {files.length > 1 ? `${files.length} files` : files[0].url ? 'link' : 'file'}</button>}
+        {link ? <ViewLink address={link} /> : !image && open && <button className="more" onClick={open}>Open {files.length > 1 ? `${files.length} files` : 'file'}</button>}
       </div>
     </>
   )

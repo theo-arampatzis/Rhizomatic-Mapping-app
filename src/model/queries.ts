@@ -45,6 +45,16 @@ export function mostConnected(snap: Snapshot): { node: NodeData; count: LinkCoun
   return ranked.filter((r) => r.count.total >= last)
 }
 
+/** The 10 nodes with the fewest links, and any that tie with the tenth. Nodes without links count too. */
+export function leastConnected(snap: Snapshot): { node: NodeData; count: LinkCount }[] {
+  const counts = countLinks(snap)
+  const ranked = [...snap.nodes.values()]
+    .map((node) => ({ node, count: counts.get(node.id)! }))
+    .sort((a, b) => a.count.total - b.count.total || inReadingOrder(a.node, b.node))
+  const last = ranked[9]?.count.total ?? Infinity
+  return ranked.filter((r) => r.count.total <= last)
+}
+
 function withLinkTotal(snap: Snapshot, total: number) {
   const counts = countLinks(snap)
   return [...snap.nodes.values()].filter((n) => counts.get(n.id)!.total === total).sort(inReadingOrder)
@@ -60,4 +70,12 @@ export function leastMapped(snap: Snapshot): { category: Category; count: number
   return [...snap.categories.values()]
     .map((category) => ({ category, count: counts.get(category.id)!, low: counts.get(category.id)! < average / 4 }))
     .sort((a, b) => a.count - b.count || a.category.z - b.category.z)
+}
+
+/** Categories from most nodes to fewest. `top` marks the largest, or several that tie. */
+export function mostMapped(snap: Snapshot): { category: Category; count: number; top: boolean }[] {
+  const rows = leastMapped(snap)
+  const most = Math.max(1, ...rows.map((r) => r.count))
+  return rows.map(({ category, count }) => ({ category, count, top: count === most }))
+    .sort((a, b) => b.count - a.count || a.category.z - b.category.z)
 }

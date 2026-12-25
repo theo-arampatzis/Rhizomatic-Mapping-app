@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { exampleName, fileKind, filesOf, pictureAddress, webAddress } from '../model/examples'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { DARK, PANEL_COLORS, type PanelColor } from '../model/palette'
-import type { PanelKind } from '../model/types'
+import type { ExampleFile, PanelKind } from '../model/types'
 import { addExampleFiles } from './files'
 import { formKeys, Swatches } from './forms'
 import { notify, openPanel, setFloating, setUi } from './store'
@@ -63,6 +63,31 @@ export function EraseForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id: 
   )
 }
 
+/** A file's name. Double-click to change it; the ending, such as .jpg, stays. */
+function FileName({ map, file }: { map: MapDoc; file: ExampleFile }) {
+  const [editing, setEditing] = useState(false)
+  const ending = file.url ? '' : file.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? ''
+  const base = file.name.slice(0, file.name.length - ending.length)
+  if (!editing) return <span title={`${file.url ?? file.name}\nDouble-click to rename`} onDoubleClick={() => setEditing(true)}>{file.name}</span>
+  return (
+    <span className="renaming">
+      <input autoFocus aria-label="File name" defaultValue={base} maxLength={100} onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return
+          e.preventDefault()
+          e.stopPropagation()
+          if (e.key === 'Escape') e.currentTarget.value = base
+          e.currentTarget.blur()
+        }}
+        onBlur={(e) => {
+          const name = e.target.value.trim()
+          if (name && name !== base) map.renameFile(file.id, name + ending)
+          setEditing(false)
+        }} />{ending}
+    </span>
+  )
+}
+
 const KIND_NAMES = { image: 'Image', audio: 'Audio', video: 'Video', pdf: 'PDF', link: 'Link' }
 
 /** Edits an example directly: every change is saved at once. */
@@ -113,7 +138,7 @@ export function ExampleForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id
       {files.length > 0 && (
         <ul className="files">
           {files.map((f) => (
-            <li key={f.id}><small>{KIND_NAMES[pictures.has(f.id) ? 'image' : fileKind(f) ?? 'link']}</small><span title={f.url ?? f.name}>{f.name}</span>
+            <li key={f.id}><small>{KIND_NAMES[pictures.has(f.id) ? 'image' : fileKind(f) ?? 'link']}</small><FileName map={map} file={f} />
               <button type="button" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => map.remove([f.id])}>×</button></li>
           ))}
         </ul>
@@ -157,7 +182,7 @@ export function MarkerForm({ map, snap, id }: { map: MapDoc; snap: Snapshot; id:
       <div className="actions">
         <button type="button" className="quiet danger" onClick={() => {
           map.remove([id]); close()
-          notify(`Deleted marker ${marker.number} with its propositions. You can undo this.`)
+          notify(`Deleted marker ${marker.number} with its ideas. You can undo this.`)
         }}>Delete</button>
         <button type="submit" className="primary" disabled={!valid || taken}>Save</button>
       </div>

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { boxOf, routeAll } from '../geometry/routing'
-import { FONT_SIZE, FONT_SIZES, layoutNode, nodeFill } from '../geometry/text'
+import { FONT_SIZE, FONT_SIZES, isItalic, layoutNode, nodeFill } from '../geometry/text'
 import { boundsOf } from '../geometry/view'
 import type { MapDoc, Snapshot } from '../model/mapDoc'
 import { LIGHT } from '../model/palette'
 import type { NodeData } from '../model/types'
 import { Cropper } from './Cropper'
 import { CropIcon } from './icons'
+import { textStyle } from './NodeView'
 import { MapPopups } from './popups'
 import { setUi, useUi } from './store'
 
@@ -33,6 +34,7 @@ function TextEditor({ map, snap, node, isNew }: { map: MapDoc; snap: Snapshot; n
       onBlur={() => setUi({ editing: null })}
       onKeyDown={(e) => {
         e.stopPropagation()
+        if (formatKey(map, [node], e.nativeEvent)) return
         if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) {
           e.preventDefault()
           setUi({ editing: null })
@@ -40,12 +42,27 @@ function TextEditor({ map, snap, node, isNew }: { map: MapDoc; snap: Snapshot; n
       }}
       onPointerDown={(e) => e.stopPropagation()}
       style={{
-        width: box.w - 8, height, fontSize, lineHeight: `${lineHeight}px`,
+        width: box.w - 8, height, fontSize, lineHeight: `${lineHeight}px`, ...textStyle(node),
         padding: `0 ${Math.max(0, side - 7)}px`,
         transform: `translate(${view.tx + (box.x + 4) * view.zoom}px, ${view.ty + (box.y + textTop) * view.zoom}px) scale(${view.zoom})`,
       }}
     />
   )
+}
+
+const FORMATS = [['bold', 'B', 'Bold', 'b'], ['italic', 'I', 'Italic', 'i'], ['underline', 'U', 'Underline', 'u'], ['strike', 'S', 'Strikethrough', null]] as const
+type Format = (typeof FORMATS)[number][0]
+const hasFormat = (n: NodeData, key: Format) => (key === 'italic' ? isItalic(n) : !!n[key])
+/** On for all nodes, or off if all of them have it already. */
+const toggleFormat = (map: MapDoc, nodes: NodeData[], key: Format) => map.setFormat(nodes.map((n) => n.id), key, !nodes.every((n) => hasFormat(n, key)))
+
+/** Ctrl+B, Ctrl+I and Ctrl+U. */
+export function formatKey(map: MapDoc, nodes: NodeData[], e: KeyboardEvent): boolean {
+  const format = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && FORMATS.find((f) => f[3] === e.key.toLowerCase())
+  if (!format || !nodes.length) return false
+  e.preventDefault()
+  toggleFormat(map, nodes, format[0])
+  return true
 }
 
 /** Tools for the selected nodes: background, text size, and for a picture its crop and text. */
@@ -93,6 +110,9 @@ function ItemBar({ map, snap, nodes }: { map: MapDoc; snap: Snapshot; nodes: Nod
           <span className="letter" aria-hidden>A</span>
           <button className="step" aria-label="Larger text" title="Larger text" disabled={Math.min(...sizes) >= FONT_SIZES.at(-1)!} onClick={() => step(1)}>+</button>
           <button className="step" aria-label="Smaller text" title="Smaller text" disabled={Math.max(...sizes) <= FONT_SIZES[0]} onClick={() => step(-1)}>−</button>
+          {FORMATS.map(([key, letter, name]) => (
+            <button key={key} className={`step format ${key}`} aria-label={name} title={name} aria-pressed={withText.every((n) => hasFormat(n, key))} onClick={() => toggleFormat(map, withText, key)}>{letter}</button>
+          ))}
         </>
       )}
       {picture && (

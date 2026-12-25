@@ -36,7 +36,7 @@ export function marksOf(snap: Snapshot, hidden: ReadonlySet<string> = NONE): Ind
   return index
 }
 
-export const TAB_WIDTH = 32
+const TAB_WIDTH = 32
 /** An even margin around the marker: a circle above, a rounded square below. */
 const TAB = { top: { height: 29, radius: 14 }, bottom: { height: 30, radius: 8 } }
 const TAB_STEP = 34
@@ -56,20 +56,26 @@ export function tabPoint(b: Box, i: number, side: 'top' | 'bottom'): Point {
   return { x: tabsStart(b) + (i % across) * TAB_STEP + TAB_WIDTH / 2, y: side === 'top' ? -out : b.h + out }
 }
 
-/** Tab outlines, each tall enough for the markers stacked on it. */
-export function tabPaths(b: Box, count: number, side: 'top' | 'bottom') {
-  const across = tabsAcross(b), dip = b.r ? 8 : 0, out: { path: string; x: number }[] = []
-  for (let col = 0; col < Math.min(count, across); col++) {
-    const height = TAB[side].height + Math.floor((count - 1 - col) / across) * ROW_STEP
-    const x = tabsStart(b) + col * TAB_STEP, r = TAB[side].radius
-    const [from, to, dir] = side === 'top' ? [dip, -height, 1] : [b.h - dip, b.h + height, -1]
-    const sweep = side === 'top' ? 1 : 0
-    out.push({
-      x,
-      path: `M${x} ${from}V${to + dir * r}a${r} ${r} 0 0 ${sweep} ${r} ${-dir * r}h${TAB_WIDTH - r * 2}a${r} ${r} 0 0 ${sweep} ${r} ${dir * r}V${from}`,
-    })
+/**
+ * One outline around all markers on a side. When the outermost row is only
+ * partly filled, the outline steps down beside it.
+ */
+export function tabOutline(b: Box, count: number, side: 'top' | 'bottom') {
+  const across = tabsAcross(b), cols = Math.min(count, across), rows = Math.ceil(count / across)
+  const outer = count - (rows - 1) * across // markers in the outermost row
+  const { height, radius: r } = TAB[side]
+  const top = side === 'top', s = top ? 1 : -1 // towards the node
+  const convex = top ? 1 : 0, concave = 1 - convex
+  const edge = (row: number) => { const out = height + (row - 1) * ROW_STEP; return top ? -out : b.h + out }
+  const from = top ? (b.r ? 8 : 0) : b.h - (b.r ? 8 : 0)
+  const x = tabsStart(b), w = cols * TAB_STEP - (TAB_STEP - TAB_WIDTH)
+  const turn = `a${r} ${r} 0 0 ${convex} ${r} ${s * r}`
+  let path = `M${x} ${from}V${edge(rows) + s * r}a${r} ${r} 0 0 ${convex} ${r} ${-s * r}`
+  if (outer < cols) {
+    const inner = 6
+    path += `H${x + outer * TAB_STEP - 1 - r}${turn}V${edge(rows - 1) - s * inner}a${inner} ${inner} 0 0 ${concave} ${inner} ${s * inner}`
   }
-  return out
+  return { x, w, path: `${path}H${x + w - r}${turn}V${from}` }
 }
 
 /** Markers on a link sit where they were dropped. Ones that would overlap move aside. */

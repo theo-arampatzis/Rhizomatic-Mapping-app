@@ -11,7 +11,7 @@ fades the rest. Here, the marker of one example shows the two items it describes
 
 ![The same map with two items highlighted and a small card for the example "Small table"](docs/highlight.png)
 
-**Status: phase 4 of 6, with the product owner's first round of feedback.** Maps are saved in your own browser.
+**Status: phase 4 of 6, with the product owner's second round of feedback.** Maps are saved in your own browser.
 
 ## Run it
 
@@ -36,22 +36,26 @@ Then open the address it prints, usually http://localhost:5173.
 - Infinite canvas with pan, zoom, dot grid and mini-map
 - Rectangles, thoughts, and images (upload, paste or drop), with adjustable size and text size
 - Cropping images, and text below them
+- Bold, italic, underline and strikethrough for an item's text
+- Web addresses in an item's text open with a click
 - Copying items with Ctrl+D, or Ctrl+C and Ctrl+V, also between maps
 - Curved links that find new anchor points when a node moves
 - Categories: drag them from the legend onto items, or right-click an item
 - Automatic and chosen background colors
-- Link types with color, thickness, line style and arrowheads, and text labels
+- Link types with color, thickness, line style and arrowheads, plus text labels and a thickness per link
 - Links that end on other links, for commenting on a connection
 - Question marks with notes and a list, and stars
 - Filters: click categories, link types or an item to highlight what belongs to it
-- Queries: most connected, floating islands, peninsulas and least mapped categories
+- Queries: most and least connected, floating islands, peninsulas, and least and most mapped categories
 - Analysis panels: examples with images, audio, video, PDFs and web links, and lettered markers
-- Panels can be reordered, floated over the map, or hidden with the Panels button
-- Ideation panels: numbered markers, live lists of items, and propositions
+- Panels can be dragged to a new place or out over the map, renamed with a double-click, or hidden with the Panels button
+- Ideation panels: numbered markers, live lists of items, and new ideas
 - Search by text, category or example, ignoring case and accents
 - Multi-select, move, delete, undo and redo
-- Automatic saving, and a list of maps opened in this browser
-- A 600-node test map, under **Maps**
+- Automatic saving
+- A home screen with the maps in this browser: open, add, duplicate or delete them
+- An icon for each map
+- A 600-node test map, linked from the home screen
 
 ## Phases
 

@@ -19,7 +19,7 @@ function Content({ file, picture }: { file: ExampleFile; picture: boolean }) {
         </div>
       )
     }
-    return <div className="open-elsewhere"><p>{file.url}</p>{address && <a href={address} target="_blank" rel="noopener noreferrer">Open the page</a>}</div>
+    return <div className="open-elsewhere"><p>{file.url}</p>{address && <a href={address} target="_blank" rel="noopener noreferrer">View link</a>}</div>
   }
   if (url === null) return <p>Loading…</p>
   if (url === false || !kind) return <p>This file isn’t in this browser. It’s only stored where it was uploaded.</p>

@@ -66,7 +66,7 @@ describe('link drawing', () => {
     expect(shapeLink(curve, none, 2, null).lines.match(/M/g)).toHaveLength(1)
     expect(shapeLink(curve, none, 2, { w: 60, h: 20 }).lines.match(/M/g)).toHaveLength(2)
     expect(shapeLink(curve, none, 2, null).heads).toBe('')
-    expect(shapeLink(curve, { start: true, end: true }, 2, null).heads.match(/M/g)).toHaveLength(2)
+    expect(shapeLink(curve, { start: true, end: true }, 2, null).heads.match(/L/g)).toHaveLength(6)
   })
 })
 

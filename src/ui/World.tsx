@@ -8,7 +8,7 @@ import { currentHighlight } from '../model/filters'
 import type { Snapshot } from '../model/mapDoc'
 import { LINK_COLORS } from '../model/palette'
 import type { LinkData, LinkType, Sticker } from '../model/types'
-import { arrowEnds, strokeProps, UNTYPED } from './linkStyle'
+import { arrowEnds, lookOf, strokeProps } from './linkStyle'
 import { MarkView, NodeView } from './NodeView'
 import { StickerIcon } from './stickers'
 import { useUi, type LinkDraft } from './store'
@@ -18,17 +18,16 @@ const LABEL_SIZE = 14
 interface LinkProps { link: LinkData; type?: LinkType; curve: Curve; selected: boolean; target: boolean; dim: boolean; epoch: number }
 
 const LinkView = memo(function LinkView({ link, type, curve, selected, target, dim }: LinkProps) {
-  const look = type ?? UNTYPED
+  const look = lookOf(link, type)
   const label = link.label?.trim()
   const labelWidth = label ? textWidth(label, LABEL_SIZE, true) : 0
   const { path, lines, heads, middle } = shapeLink(curve, arrowEnds(look, link), look.width, label ? { w: labelWidth + 14, h: 22 } : null)
-  const color = LINK_COLORS[look.color]
   return (
     <g data-link={link.id} className={dim ? 'link dim' : 'link'}>
       <path d={path} className="link-hit" />
       {(selected || target) && <path d={path} className="link-halo" />}
       <path d={lines} className="link-line" {...strokeProps(look)} />
-      {heads && <path d={heads} className="link-heads" fill={color} stroke={color} />}
+      {heads && <path d={heads} className="link-heads" stroke={LINK_COLORS[look.color]} strokeWidth={look.width} />}
       {label && (
         <g transform={`translate(${middle.x} ${middle.y})`}>
           <rect x={-labelWidth / 2 - 7} y={-11} width={labelWidth + 14} height={22} className="link-label-hit" />

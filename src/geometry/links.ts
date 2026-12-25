@@ -156,33 +156,34 @@ export function nearestOnCurve(c: Curve, p: Point): { t: number; distance: numbe
   return best
 }
 
-/** Walk in from one end until the straight distance from it reaches `length`. */
+/** The position whose straight distance from one end of the curve is `length`. */
 function insetT(c: Curve, length: number, fromEnd: boolean) {
   const tip = fromEnd ? c.b : c.a
-  for (let i = 1; i <= 100; i++) {
-    const t = fromEnd ? 1 - i / 200 : i / 200
-    const p = curvePoint(c, t)
-    if (Math.hypot(p.x - tip.x, p.y - tip.y) >= length) return t
-  }
-  return 0.5
+  const distance = (k: number) => { const p = curvePoint(c, fromEnd ? 1 - k : k); return Math.hypot(p.x - tip.x, p.y - tip.y) }
+  let near = 0, far = 0
+  while (far < 0.5 && distance(far) < length) { near = far; far += 0.02 }
+  for (let i = 0; i < 12; i++) { const mid = (near + far) / 2; if (distance(mid) < length) near = mid; else far = mid }
+  return fromEnd ? 1 - far : far
 }
 
 /** Everything needed to draw one link: line parts, arrowheads, and its label's place. */
 export interface LinkShape { path: string; lines: string; heads: string; middle: Point }
 
 export function shapeLink(c: Curve, arrows: { start: boolean; end: boolean }, width: number, labelBox: { w: number; h: number } | null): LinkShape {
-  const size = 7 + width * 1.6
+  // An open arrowhead: two arms at 45 degrees, and a short solid shaft, so that
+  // the head stays attached when the line itself is dashed.
+  const arm = 4 + width * 2.2
   const heads: string[] = []
   const head = (tip: Point, back: Point) => {
     const d = Math.hypot(tip.x - back.x, tip.y - back.y) || 1
     const ux = (tip.x - back.x) / d, uy = (tip.y - back.y) / d
-    // Drawn with a rounded outline, so pull the tip in by that outline's width.
-    const x = tip.x - ux * 1.2, y = tip.y - uy * 1.2, half = size * 0.38
-    heads.push(`M${x} ${y}L${x - ux * size - uy * half} ${y - uy * size + ux * half}L${x - ux * size + uy * half} ${y - uy * size - ux * half}Z`)
+    // The sharp corner reaches past the point where the arms meet.
+    const x = tip.x - ux * width * 0.71, y = tip.y - uy * width * 0.71
+    heads.push(`M${x - ux * arm - uy * arm} ${y - uy * arm + ux * arm}L${x} ${y}L${x - ux * arm + uy * arm} ${y - uy * arm - ux * arm}M${back.x} ${back.y}L${x} ${y}`)
   }
   let t0 = 0, t1 = 1
-  if (arrows.start) { t0 = insetT(c, size, false); head(c.a, curvePoint(c, t0)) }
-  if (arrows.end) { t1 = insetT(c, size, true); head(c.b, curvePoint(c, t1)) }
+  if (arrows.start) { t0 = insetT(c, arm, false); head(c.a, curvePoint(c, t0)) }
+  if (arrows.end) { t1 = insetT(c, arm, true); head(c.b, curvePoint(c, t1)) }
 
   const middle = curvePoint(c, 0.5)
   let lines: string
